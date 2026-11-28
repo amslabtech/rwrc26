@@ -40,8 +40,8 @@ pub_min_y: 0.655             # （v0.3.1）これより向こう（ROI の上の
 targets:                     # 判定したい道路端（メモのノード番号）。before / after を書くと、その道路端だけ判定区間を変える
                              # （v0.3.2）detector: / tracker: / gate: を書くと、その道路端の判定区間の中だけ、
                              #   検知・連続検出・絞り込みのパラメータを変えられる（名前はこのファイルと同じ。E06 が例）
-  - {name: E01, node: 159}
-  - {name: E02, node: 173}
+  - {name: E01, node: 104}
+  - {name: E02, node: 113}
   - {name: E03, node: 209}
   - {name: E04, node: 218}
   - {name: E05, node: 279}
@@ -85,8 +85,8 @@ process_width: 720           # この幅に縮小して処理する [px]（2880 
 
 # ---- ROI（台形 → 長方形に射影変換する範囲） --------------------------------
 roi_units: normalized        # normalized: 0〜1 の正規化座標 / pixel: 入力画像のピクセル座標
-roi_upper_left: [0.00, 0.85]
-roi_upper_right: [1.00, 0.85]
+roi_upper_left: [0.00, 0.75]
+roi_upper_right: [1.00, 0.75]
 roi_lower_left: [0.00, 1.00]
 roi_lower_right: [1.00, 1.00]
 
