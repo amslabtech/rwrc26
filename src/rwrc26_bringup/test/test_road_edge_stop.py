@@ -87,6 +87,23 @@ class RoadEdgeStopTest(unittest.TestCase):
         self.node.joy(Joy(buttons=[0, 1]))
         self.assertEqual(self.output_speed(), .2)
 
+    def test_release_interfaces_are_exclusive(self):
+        self.ros.Service.assert_not_called()
+        self.assertIn("/joy", [c.args[0] for c in self.ros.Subscriber.call_args_list])
+        self.ros.Subscriber.reset_mock()
+        self.ros.get_param.side_effect = lambda name, default: {
+            "~release_mode": "service", "~once_per_target": True}.get(name, default)
+        self.node = stop.RoadEdgeStop()
+        self.assertNotIn("/joy", [c.args[0] for c in self.ros.Subscriber.call_args_list])
+        self.assertEqual(self.ros.Service.call_args.args[0], "~reset")
+        self.observe(120, True)
+        self.assertEqual(self.output_speed(), 0.)
+        self.assertTrue(self.node.reset(None).success)
+        self.observe(120, True)
+        self.assertEqual(self.output_speed(), .2)
+        self.observe(130, True)
+        self.assertEqual(self.output_speed(), 0.)
+
     def test_short_joy_cannot_release_or_rearm(self):
         self.observe(120, True)
         self.node.joy(Joy(buttons=[1]))

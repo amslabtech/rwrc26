@@ -24,9 +24,9 @@ campus_stop.launch と campus_whill.launch で approach:=true を指定する。
 
     roslaunch road_edge_detector campus_stop.launch target_node:=120 once_per_target:=true approach:=true approach_speed:=0.05 approach_distance:=0.20 stop_y:=0.93 input:=/campus_stop/input output:=/campus_stop/output record:=false
 
-検知時に既発行の速度を一度ゼロにし、次の前進指令から並進を上限速度に制限する。旋回速度は同じ比率で縮小し、後進・その場旋回・停止指令では前進しない。観測中の線の高さが stop_y に達するか、接近開始からの車輪オドメトリの積算並進距離が approach_distance に達すると手動解除待ちの停止になる。現在の画像での線の消失、弱い候補のみでの追跡、別の線への乗り換え、高さ差0.03超、角度差10°超、入力のタイムアウトでも停止する。解除サービスは /road_edge_stop/reset。approach:=false が従来の即時停止。速度・距離・高さの既定値はオフライン試験値。規定距離に対応する停止高さ・実際の制動距離は機体位置とカメラで別途測定する。
+検知時に既発行の速度を一度ゼロにし、次の前進指令から並進を上限速度に制限する。旋回速度は同じ比率で縮小し、後進・その場旋回・停止指令では前進しない。観測中の線の高さが stop_y に達するか、接近開始からの車輪オドメトリの積算並進距離が approach_distance に達すると手動解除待ちの停止になる。現在の画像での線の消失、弱い候補のみでの追跡、別の線への乗り換え、高さ差0.03超、角度差10°超、入力のタイムアウトでも停止する。サービス方式の解除先は /road_edge_stop/reset。approach:=false が従来の即時停止。速度・距離・高さの既定値はオフライン試験値。規定距離に対応する停止高さ・実際の制動距離は機体位置とカメラで別途測定する。
 
 ### Joyでの開始と道路端停止の解除
 
-earthの既存ROS1版motion_decisionはstop/manualで起動する。自律走行の開始は従来どおり△で自律を選んで○でmove。×で停止、□で手動選択。道路端からの再開時、既に自律モードなら△を押し直す必要はない。道路端停止は速度経路でゼロを保持する。○の押下時に道路端ノード自身が既存の解除判定を呼び、成功後の次のプランナ指令から再開する。保持中に検知情報が古い場合は更新を待って押し直す。長押しは次の対象を解除しない。従来のresetサービスも利用可能。
+earthの既存ROS1版motion_decisionはstop/manualで起動する。自律走行の開始は従来どおり△で自律を選んで○でmove。×で停止、□で手動選択。道路端からの再開時、既に自律モードなら△を押し直す必要はない。道路端停止は速度経路でゼロを保持する。○の押下時に道路端ノード自身が既存の解除判定を呼び、成功後の次のプランナ指令から再開する。保持中に検知情報が古い場合は更新を待って押し直す。長押しは次の対象を解除しない。起動時に release_mode:=joy（既定）か release_mode:=service を選ぶ。joyでは○の押下だけで解除し、serviceでは○を購読せず、従来どおり rosservice call /road_edge_stop/reset で解除する。navigation.launch の引数は road_edge_release_mode。どちらでも×の停止は既存のmotion_decisionが担当する。
 campus_whill.launchは対象別停止を既定で有効化する。campus_stop.launch単体はonce_per_target:=trueで有効化する。Joyの既定は /joy のbuttons[1]。変更引数は joy_topic と joy_start_button（navigation.launch では road_edge_joy_topic と road_edge_joy_start_button）。MotionDecision側のボタン割当は別設定である。

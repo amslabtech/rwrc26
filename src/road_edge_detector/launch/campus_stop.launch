@@ -7,6 +7,7 @@
   <arg name="target_before" default=""/>
   <arg name="target_after" default=""/>
   <arg name="use_target_gate" default="true"/>
+  <arg name="release_mode" default="joy"/>
   <arg name="joy_topic" default="/joy"/>
   <arg name="joy_start_button" default="1"/>
   <arg name="once_per_target" default="false"/>
@@ -34,6 +35,7 @@
     <param name="approach_distance" type="double" value="$(arg approach_distance)"/>
     <param name="stop_y" type="double" value="$(arg stop_y)"/>
     <remap from="~odom" to="$(arg odom)"/>
+    <param name="release_mode" type="str" value="$(arg release_mode)"/>
     <param name="joy_topic" type="str" value="$(arg joy_topic)"/>
     <param name="joy_start_button" type="int" value="$(arg joy_start_button)"/>
     <param name="once_per_target" type="bool" value="$(eval arg('once_per_target') and arg('use_target_gate'))"/>

@@ -16,10 +16,6 @@ from std_srvs.srv import Trigger, TriggerResponse
 class RoadEdgeStop:
     def __init__(self):
         self.lock = threading.RLock()
-        self.joy_pressed = False
-        self.start_button = rospy.get_param("~joy_start_button", 1)
-        if type(self.start_button) is not int or self.start_button < 0:
-            raise ValueError("joy_start_button must be a nonnegative integer")
         self.last_observation = float("-inf")
         self.held = False
         self.observed_target = None
@@ -50,8 +46,17 @@ class RoadEdgeStop:
             rospy.Subscriber("/road_edge/gate_status", String, self.observe_target, queue_size=1)
         else:
             rospy.Subscriber("/road_edge/detected", Bool, self.observe, queue_size=1)
-        rospy.Subscriber(rospy.get_param("~joy_topic", "/joy"), Joy, self.joy, queue_size=10)
-        rospy.Service("~reset", Trigger, self.reset)
+        release_mode = rospy.get_param("~release_mode", "joy")
+        if release_mode == "joy":
+            self.joy_pressed = False
+            self.start_button = rospy.get_param("~joy_start_button", 1)
+            if type(self.start_button) is not int or self.start_button < 0:
+                raise ValueError("joy_start_button must be a nonnegative integer")
+            rospy.Subscriber(rospy.get_param("~joy_topic", "/joy"), Joy, self.joy, queue_size=10)
+        elif release_mode == "service":
+            rospy.Service("~reset", Trigger, self.reset)
+        else:
+            raise ValueError("release_mode must be joy or service")
         rospy.on_shutdown(self.stop)
 
     def joy(self, msg):

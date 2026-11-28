@@ -5,6 +5,7 @@
   <arg name="road_edge" default="$(arg road_edge_stop)"/>
   <arg name="valid_road_edge_stop" value="$(eval {True: True}[not arg('road_edge_stop') or arg('road_edge')])"/>
   <arg name="road_edge_target_gate" default="true"/>
+  <arg name="road_edge_release_mode" default="joy"/>
   <arg name="road_edge_joy_topic" default="/joy"/>
   <arg name="road_edge_joy_start_button" default="1"/>
   <arg name="once_per_target" default="false"/>
@@ -99,6 +100,7 @@
   <arg name="cmd_vel_topic" value="$(eval arg('robot_cmd_vel_topic') if arg('drive_robot') else '/fusion_validation/cmd_vel')"/>
   <arg name="planner_cmd_vel_topic" value="$(eval '/road_edge_stop/input' if arg('road_edge_stop') else arg('cmd_vel_topic'))"/>
   <node if="$(arg road_edge_stop)" pkg="rwrc26_bringup" type="road_edge_stop.py" name="road_edge_stop" required="true">
+    <param name="release_mode" type="str" value="$(arg road_edge_release_mode)"/>
     <param name="joy_topic" type="str" value="$(arg road_edge_joy_topic)"/>
     <param name="joy_start_button" type="int" value="$(arg road_edge_joy_start_button)"/>
     <param name="once_per_target" type="bool" value="$(eval arg('once_per_target') and arg('road_edge_target_gate'))"/>

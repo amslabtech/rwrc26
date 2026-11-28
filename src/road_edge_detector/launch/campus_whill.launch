@@ -7,6 +7,7 @@
   <arg name="target_before" default=""/>
   <arg name="target_after" default=""/>
   <arg name="use_target_gate" default="true"/>
+  <arg name="release_mode" default="joy"/>
   <arg name="joy_topic" default="/joy"/>
   <arg name="joy_start_button" default="1"/>
   <arg name="once_per_target" default="true"/>
@@ -39,6 +40,7 @@
     <arg name="target_before" value="$(arg target_before)"/>
     <arg name="target_after" value="$(arg target_after)"/>
     <arg name="use_target_gate" value="$(arg use_target_gate)"/>
+    <arg name="release_mode" value="$(arg release_mode)"/>
     <arg name="joy_topic" value="$(arg joy_topic)"/>
     <arg name="joy_start_button" value="$(arg joy_start_button)"/>
     <arg name="once_per_target" value="$(arg once_per_target)"/>
