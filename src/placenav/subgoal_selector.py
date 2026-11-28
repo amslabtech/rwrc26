@@ -207,7 +207,7 @@ class ProgressSubgoalSelector:
                     self.subgoal += 1
                     self.status = 'ADVANCED_ARRIVAL' if self.mode == 'arrival' else 'ADVANCED_PASSAGE'
                 return self.subgoal, self.reached
-        if self.mode == 'nearest':
+        if self.mode in ('nearest', 'arrival'):
             return self.subgoal, False
         # A goal can be ahead by a normal image spacing, but should not remain
         # behind a passed neighborhood. All distances are physical route meters.
