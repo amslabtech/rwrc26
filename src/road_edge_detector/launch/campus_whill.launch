@@ -1,4 +1,8 @@
 <launch>
+  <arg name="approach" default="false"/>
+  <arg name="approach_speed" default="0.05"/>
+  <arg name="approach_distance" default="0.20"/>
+  <arg name="stop_y" default="0.93"/>
   <arg name="target_node" default=""/>
   <arg name="target_before" default=""/>
   <arg name="target_after" default=""/>
@@ -25,6 +29,10 @@
     <arg name="rviz" value="false"/>
   </include>
   <include file="$(find road_edge_detector)/launch/campus_stop.launch">
+    <arg name="approach" value="$(arg approach)"/>
+    <arg name="approach_speed" value="$(arg approach_speed)"/>
+    <arg name="approach_distance" value="$(arg approach_distance)"/>
+    <arg name="stop_y" value="$(arg stop_y)"/>
     <arg name="target_node" value="$(arg target_node)"/>
     <arg name="target_before" value="$(arg target_before)"/>
     <arg name="target_after" value="$(arg target_after)"/>

@@ -1,5 +1,6 @@
 <?xml version="1.0"?>
 <launch>
+  <arg name="approach_roi" default="false"/>
   <arg name="target_node" default=""/>
   <arg name="target_before" default=""/>
   <arg name="target_after" default=""/>
@@ -20,6 +21,8 @@
   <!-- ノード名 road_edge → 配信トピックは /road_edge/detected などになる -->
   <node pkg="road_edge_detector" type="road_edge_detector_node.py" name="road_edge" output="screen">
     <rosparam command="load" file="$(arg config)"/>
+    <rosparam if="$(arg approach_roi)" param="roi_upper_left">[0.0, 0.75]</rosparam>
+    <rosparam if="$(arg approach_roi)" param="roi_upper_right">[1.0, 0.75]</rosparam>
     <param if="$(eval arg('target_node') != '')" name="override_target_node" type="int" value="$(arg target_node)"/>
     <param if="$(eval arg('target_before') != '')" name="override_target_before" type="int" value="$(arg target_before)"/>
     <param if="$(eval arg('target_after') != '')" name="override_target_after" type="int" value="$(arg target_after)"/>

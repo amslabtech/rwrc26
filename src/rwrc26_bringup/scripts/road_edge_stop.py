@@ -7,6 +7,7 @@ import time
 
 import rospy
 from geometry_msgs.msg import Twist
+from nav_msgs.msg import Odometry
 from std_msgs.msg import Bool, String
 from std_srvs.srv import Trigger, TriggerResponse
 
@@ -23,9 +24,24 @@ class RoadEdgeStop:
         self.timeout = float(rospy.get_param("~detection_timeout", 1.0))
         if not math.isfinite(self.timeout) or self.timeout <= 0:
             raise ValueError("detection_timeout must be positive and finite")
+        self.approach = rospy.get_param("~approach", False)
+        self.once = rospy.get_param("~once_per_target", False)
+        self.active_target = None
+        if self.approach:
+            self.speed = float(rospy.get_param("~approach_speed", 0.05))
+            self.distance_limit = float(rospy.get_param("~approach_distance", 0.20))
+            self.stop_y = float(rospy.get_param("~stop_y", 0.93))
+            if not all(math.isfinite(x) and x > 0 for x in (self.speed, self.distance_limit, self.stop_y)) or self.stop_y > 1:
+                raise ValueError("Invalid approach speed, distance or normalized stop height")
+            self.odom_stamp = self.image_stamp = float("-inf")
+            self.last_command = self.odom_recv = float("-inf")
+            self.position = self.frame = None
+            self.distance = 0.
         self.output = rospy.Publisher("~output", Twist, queue_size=1)
         rospy.Subscriber("~input", Twist, self.command, queue_size=1)
-        if rospy.get_param("~once_per_target", False):
+        if self.approach:
+            rospy.Subscriber("~odom", Odometry, self.odometry, queue_size=1)
+        if self.once or self.approach:
             rospy.Subscriber("/road_edge/gate_status", String, self.observe_target, queue_size=1)
         else:
             rospy.Subscriber("/road_edge/detected", Bool, self.observe, queue_size=1)
@@ -49,7 +65,75 @@ class RoadEdgeStop:
         except (KeyError, TypeError, ValueError) as exc:
             rospy.logwarn_throttle(2.0, "Invalid road edge gate status: %s", exc)
             return
-        self.record_detection(detected, target)
+        if self.approach:
+            with self.lock:
+                self.update_approach(status, detected, target)
+        else:
+            self.record_detection(detected, target)
+
+    def latch(self, reason):
+        self.held_target = self.active_target
+        self.active_target = None
+        self.held = True
+        self.output.publish(Twist())
+        rospy.loginfo("Road edge stop: %s (target %s)", reason, self.held_target)
+
+    def recent(self, stamp):
+        # A replayed sensor callback can arrive one /clock tick ahead.
+        return -0.02 <= rospy.Time.now().to_sec() - stamp <= self.timeout
+
+    def odometry(self, msg):
+        pos = msg.pose.pose.position
+        xy = (pos.x, pos.y)
+        stamp = msg.header.stamp.to_sec()
+        frame = (msg.header.frame_id, msg.child_frame_id)
+        with self.lock:
+            if not all(math.isfinite(x) for x in xy) or not self.recent(stamp) or stamp <= self.odom_stamp:
+                self.position = None
+                if self.active_target is not None:
+                    self.latch("invalid odometry")
+                return
+            if self.active_target is not None:
+                if frame != self.frame or stamp - self.odom_stamp > self.timeout:
+                    self.latch("odometry discontinuity")
+                else:
+                    self.distance += math.hypot(xy[0]-self.position[0], xy[1]-self.position[1])
+                    if self.distance >= self.distance_limit:
+                        self.latch("distance limit")
+            self.position, self.frame, self.odom_stamp = xy, frame, stamp
+            self.odom_recv = time.monotonic()
+
+    def update_approach(self, status, detected, target):
+        now = time.monotonic()
+        self.observed_target = target
+        self.detected = detected and target not in self.released_targets
+        if self.active_target is not None and not self.fresh():
+            self.latch("observation timeout")
+        self.last_observation = now
+        if self.held or (self.active_target is None and not self.detected):
+            return
+        starting = self.active_target is None
+        if starting:
+            self.active_target = target
+            self.distance = 0.
+        stamp, y, angle = (status.get(k) for k in ("image_stamp", "y", "angle"))
+        if (not self.detected or target != self.active_target or status.get("measured") is not True
+                or type(status.get("track_id")) is not int
+                or not all(type(x) in (float, int) and math.isfinite(x) for x in (stamp, y, angle))
+                or not 0 <= y <= 1 or not self.recent(stamp) or stamp <= self.image_stamp):
+            self.latch("edge lost or stale")
+            return
+        if not starting and (status["track_id"] != self.track or abs(y-self.y) > 0.03
+                             or abs(angle-self.angle) > 10. or stamp-self.image_stamp > self.timeout):
+            self.latch("edge changed")
+            return
+        self.image_stamp, self.y, self.angle, self.track = stamp, y, angle, status["track_id"]
+        if self.position is None or not self.recent(self.odom_stamp) or now-self.odom_recv > self.timeout:
+            self.latch("odometry unavailable")
+        elif y >= self.stop_y:
+            self.latch("stop height")
+        elif starting:
+            self.output.publish(Twist())  # Cancel the previous unrestricted command immediately.
 
     def record_detection(self, detected, target):
         with self.lock:
@@ -64,7 +148,20 @@ class RoadEdgeStop:
 
     def command(self, msg):
         with self.lock:
-            self.output.publish(msg if self.fresh() and not self.held else Twist())
+            self.last_command = time.monotonic()
+            if self.active_target is not None:
+                if (not self.fresh() or not self.recent(self.image_stamp) or not self.recent(self.odom_stamp)
+                        or time.monotonic() - self.odom_recv > self.timeout):
+                    self.latch("stale approach input")
+                    return
+                limited = Twist()
+                if math.isfinite(msg.linear.x) and math.isfinite(msg.angular.z) and msg.linear.x > 0:
+                    scale = min(1., self.speed / msg.linear.x)
+                    limited.linear.x = msg.linear.x * scale
+                    limited.angular.z = msg.angular.z * scale
+                self.output.publish(limited)
+            else:
+                self.output.publish(msg if self.fresh() and not self.held else Twist())
 
     def reset(self, _request):
         with self.lock:
@@ -72,8 +169,13 @@ class RoadEdgeStop:
                 return TriggerResponse(False, "Await a fresh observation")
             if self.detected and (self.held_target is None or self.observed_target != self.held_target):
                 return TriggerResponse(False, "Current detection is not the held target")
+            if self.active_target is not None:
+                return TriggerResponse(False, "Approach in progress")
+            if self.approach and not self.once and self.detected:
+                return TriggerResponse(False, "Wait until detection clears")
             if self.held_target is not None:
-                self.released_targets.add(self.held_target)
+                if self.once or not self.approach:
+                    self.released_targets.add(self.held_target)
                 self.held_target = None
             self.held = False
             return TriggerResponse(True, "Released; awaiting next planner command")
@@ -86,6 +188,11 @@ class RoadEdgeStop:
     def run(self):
         while not rospy.is_shutdown():
             with self.lock:
+                if self.active_target is not None and (
+                        not self.fresh() or not self.recent(self.odom_stamp)
+                        or not self.recent(self.image_stamp) or time.monotonic() - self.odom_recv > self.timeout
+                        or time.monotonic() - self.last_command > self.timeout):
+                    self.latch("approach input timeout")
                 if self.held or not self.fresh():
                     self.output.publish(Twist())
             time.sleep(0.1)

@@ -192,6 +192,15 @@ class RoadEdgeDetectorNode(object):
         status = dict(current_node=node, gate_enabled=gate is not None,
                       target=current["node"] if current else None,
                       in_window=bool(current), raw=bool(res["found"]), detected=bool(confirmed))
+        # Only a measured, selected edge can authorize another approach step.
+        edge = res.get("edge")
+        tracker = self.pipe.tracker
+        measured = bool(confirmed and edge is not None and not tracker.hold
+                        and not tracker.supported and not tracker.handover
+                        and abs(res["normalized_y"] - out_y) < 1e-6)
+        status.update(image_stamp=msg.header.stamp.to_sec(), track_id=tracker.track_id,
+                      measured=measured, y=float(out_y) if confirmed else None,
+                      angle=float(edge["angle"]) if measured else None)
         self.pub_status.publish(String(data=json.dumps(status)))
         self.pub_detected.publish(Bool(data=confirmed))
         self.pub_detected_raw.publish(Bool(data=bool(res["found"])))

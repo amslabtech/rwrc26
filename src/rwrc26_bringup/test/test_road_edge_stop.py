@@ -75,5 +75,78 @@ class RoadEdgeStopTest(unittest.TestCase):
         self.assertEqual(self.output_speed(), 0.)
 
 
+class ApproachTest(unittest.TestCase):
+    def setUp(self):
+        ros = patch.object(stop, "rospy")
+        self.ros = ros.start()
+        self.addCleanup(ros.stop)
+        params = {"~approach": True, "~once_per_target": True}
+        self.ros.get_param.side_effect = lambda key, default: params.get(key, default)
+        self.ros.Time.now.return_value.to_sec.return_value = 5.
+        self.node = stop.RoadEdgeStop()
+        self.odom(4.9, 0.)
+
+    def odom(self, stamp, x):
+        sample = stop.Odometry()
+        sample.header.stamp = stop.Odometry().header.stamp.from_sec(stamp)
+        sample.pose.pose.position.x = x
+        self.node.odometry(sample)
+
+    def observe(self, stamp=4.9, y=.8, angle=0., **extra):
+        status = dict(target=120, detected=True, measured=True, track_id=2,
+                      image_stamp=stamp, y=y, angle=angle)
+        status.update(extra)
+        self.node.observe_target(String(data=json.dumps(status)))
+
+    def command(self, speed, angular=0.):
+        cmd = Twist()
+        cmd.linear.x, cmd.angular.z = speed, angular
+        self.node.command(cmd)
+        return self.node.output.publish.call_args[0][0]
+
+    def test_limited_command_and_planner_stop(self):
+        self.observe()
+        self.assertFalse(self.node.held)
+        self.assertAlmostEqual(self.command(.2, .4).angular.z, .1)
+        self.assertAlmostEqual(self.command(.2).linear.x, .05)
+        self.assertEqual(self.command(0., .5), Twist())
+        self.assertEqual(self.command(-.1), Twist())
+        self.assertAlmostEqual(self.command(.02).linear.x, .02)
+
+    def test_distance_and_release(self):
+        self.observe()
+        self.odom(5., .21)
+        self.assertTrue(self.node.held)
+        self.assertEqual(self.command(.2), Twist())
+        self.assertTrue(self.node.reset(None).success)
+        self.observe(5.)
+        self.assertAlmostEqual(self.command(.2).linear.x, .2)
+
+    def test_stop_height(self):
+        self.observe(y=.92)
+        self.observe(5., y=.935)
+        self.assertTrue(self.node.held)
+
+    def test_loss_and_jump(self):
+        for change in [dict(measured=False), dict(target=121), dict(y=.87),
+                       dict(angle=11.), dict(track_id=3), dict(detected=False)]:
+            with self.subTest(change=change):
+                self.node = stop.RoadEdgeStop()
+                self.odom(4.9, 0.)
+                self.observe()
+                self.observe(5., **change)
+                self.assertTrue(self.node.held)
+                self.assertEqual(self.command(.2), Twist())
+
+    def test_stale_image_or_missing_odometry(self):
+        self.node.position = None
+        self.observe()
+        self.assertTrue(self.node.held)
+        self.node = stop.RoadEdgeStop()
+        self.odom(4.9, 0.)
+        self.observe(stamp=1.)
+        self.assertTrue(self.node.held)
+
+
 if __name__ == "__main__":
     unittest.main()
