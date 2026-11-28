@@ -8,13 +8,18 @@ import time
 import rospy
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
+from sensor_msgs.msg import Joy
 from std_msgs.msg import Bool, String
 from std_srvs.srv import Trigger, TriggerResponse
 
 
 class RoadEdgeStop:
     def __init__(self):
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
+        self.joy_pressed = False
+        self.start_button = rospy.get_param("~joy_start_button", 1)
+        if type(self.start_button) is not int or self.start_button < 0:
+            raise ValueError("joy_start_button must be a nonnegative integer")
         self.last_observation = float("-inf")
         self.held = False
         self.observed_target = None
@@ -45,8 +50,20 @@ class RoadEdgeStop:
             rospy.Subscriber("/road_edge/gate_status", String, self.observe_target, queue_size=1)
         else:
             rospy.Subscriber("/road_edge/detected", Bool, self.observe, queue_size=1)
+        rospy.Subscriber(rospy.get_param("~joy_topic", "/joy"), Joy, self.joy, queue_size=10)
         rospy.Service("~reset", Trigger, self.reset)
         rospy.on_shutdown(self.stop)
+
+    def joy(self, msg):
+        if len(msg.buttons) <= self.start_button:
+            return
+        with self.lock:
+            pressed = bool(msg.buttons[self.start_button])
+            rising = pressed and not self.joy_pressed
+            self.joy_pressed = pressed
+            if rising and self.held:
+                result = self.reset(None)
+                rospy.loginfo("Road edge Joy release: %s", result.message)
 
     def fresh(self):
         return time.monotonic() - self.last_observation < self.timeout

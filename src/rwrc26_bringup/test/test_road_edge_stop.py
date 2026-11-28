@@ -4,6 +4,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
+from sensor_msgs.msg import Joy
 from std_msgs.msg import Bool, String
 from geometry_msgs.msg import Twist
 
@@ -72,6 +73,28 @@ class RoadEdgeStopTest(unittest.TestCase):
         self.node.observe(Bool(data=False))
         self.assertTrue(self.node.reset(None).success)
         self.node.observe(Bool(data=True))
+        self.assertEqual(self.output_speed(), 0.)
+
+
+    def test_circle_releases_once_per_press(self):
+        self.observe(120, True)
+        self.node.joy(Joy(buttons=[0, 1]))
+        self.assertEqual(self.output_speed(), .2)
+        self.observe(130, True)
+        self.node.joy(Joy(buttons=[0, 1]))
+        self.assertEqual(self.output_speed(), 0.)
+        self.node.joy(Joy(buttons=[0, 0]))
+        self.node.joy(Joy(buttons=[0, 1]))
+        self.assertEqual(self.output_speed(), .2)
+
+    def test_short_joy_cannot_release_or_rearm(self):
+        self.observe(120, True)
+        self.node.joy(Joy(buttons=[1]))
+        self.assertEqual(self.output_speed(), 0.)
+        self.node.joy(Joy(buttons=[0, 1]))
+        self.observe(130, True)
+        self.node.joy(Joy(buttons=[]))
+        self.node.joy(Joy(buttons=[0, 1]))
         self.assertEqual(self.output_speed(), 0.)
 
 
