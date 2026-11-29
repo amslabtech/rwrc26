@@ -30,10 +30,9 @@ class RoadEdgeStop:
         self.active_target = None
         if self.approach:
             self.speed = float(rospy.get_param("~approach_speed", 0.05))
-            self.distance_limit = float(rospy.get_param("~approach_distance", 0.20))
-            self.stop_y = float(rospy.get_param("~stop_y", 0.93))
-            if not all(math.isfinite(x) and x > 0 for x in (self.speed, self.distance_limit, self.stop_y)) or self.stop_y > 1:
-                raise ValueError("Invalid approach speed, distance or normalized stop height")
+            self.distance_limit = float(rospy.get_param("~approach_distance", 1.0))
+            if not all(math.isfinite(x) and x > 0 for x in (self.speed, self.distance_limit)):
+                raise ValueError("Invalid approach speed or distance")
             self.odom_stamp = self.image_stamp = float("-inf")
             self.last_command = self.odom_recv = float("-inf")
             self.position = self.frame = None
@@ -138,22 +137,17 @@ class RoadEdgeStop:
         if starting:
             self.active_target = target
             self.distance = 0.
-        stamp, y, angle = (status.get(k) for k in ("image_stamp", "y", "angle"))
-        if (not self.detected or target != self.active_target or status.get("measured") is not True
-                or type(status.get("track_id")) is not int
-                or not all(type(x) in (float, int) and math.isfinite(x) for x in (stamp, y, angle))
-                or not 0 <= y <= 1 or not self.recent(stamp) or stamp <= self.image_stamp):
-            self.latch("edge lost or stale")
+        stamp = status.get("image_stamp")
+        if (type(stamp) not in (float, int) or not math.isfinite(stamp)
+                or not self.recent(stamp) or stamp <= self.image_stamp
+                or (not starting and stamp - self.image_stamp > self.timeout)):
+            self.latch("invalid or stale image")
             return
-        if not starting and (status["track_id"] != self.track or abs(y-self.y) > 0.03
-                             or abs(angle-self.angle) > 10. or stamp-self.image_stamp > self.timeout):
-            self.latch("edge changed")
-            return
-        self.image_stamp, self.y, self.angle, self.track = stamp, y, angle, status["track_id"]
-        if self.position is None or not self.recent(self.odom_stamp) or now-self.odom_recv > self.timeout:
+        self.image_stamp = stamp
+        if starting and status.get("measured") is not True:
+            self.latch("no measured edge at approach start")
+        elif self.position is None or not self.recent(self.odom_stamp) or now-self.odom_recv > self.timeout:
             self.latch("odometry unavailable")
-        elif y >= self.stop_y:
-            self.latch("stop height")
         elif starting:
             self.output.publish(Twist())  # Cancel the previous unrestricted command immediately.
 

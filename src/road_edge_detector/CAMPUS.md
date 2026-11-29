@@ -22,9 +22,9 @@ current_node は推定現在ノード、in_window は有効な対象区間、raw
 campus_stop.launch と campus_whill.launch で approach:=true を指定する。接近時のROI上端は0.75。判定対象には use_target_gate:=true を使用する。TEBは /campus_stop/input へ、停止ノードだけが最終速度トピックへ配信する構成で使用する。
 例（検証用出力）：
 
-    roslaunch road_edge_detector campus_stop.launch target_node:=120 once_per_target:=true approach:=true approach_speed:=0.05 approach_distance:=0.20 stop_y:=0.93 input:=/campus_stop/input output:=/campus_stop/output record:=false
+    roslaunch road_edge_detector campus_stop.launch target_node:=120 once_per_target:=true approach:=true approach_speed:=0.05 approach_distance:=1.0 input:=/campus_stop/input output:=/campus_stop/output record:=false
 
-検知時に既発行の速度を一度ゼロにし、次の前進指令から並進を上限速度に制限する。旋回速度は同じ比率で縮小し、後進・その場旋回・停止指令では前進しない。観測中の線の高さが stop_y に達するか、接近開始からの車輪オドメトリの積算並進距離が approach_distance に達すると手動解除待ちの停止になる。現在の画像での線の消失、弱い候補のみでの追跡、別の線への乗り換え、高さ差0.03超、角度差10°超、入力のタイムアウトでも停止する。サービス方式の解除先は /road_edge_stop/reset。approach:=false が従来の即時停止。速度・距離・高さの既定値はオフライン試験値。規定距離に対応する停止高さ・実際の制動距離は機体位置とカメラで別途測定する。
+検知時に既発行の速度を一度ゼロにし、次の前進指令から並進を上限速度に制限する。旋回速度は同じ比率で縮小し、後進・その場旋回・停止指令では前進しない。確定検知後は線が画面外に出ても、車輪オドメトリの積算並進距離が approach_distance（既定1 m）に達するまで接近し、手動解除待ちになる。画像・オドメトリ・速度指令の更新が途絶えた場合も停止する。サービス方式の解除先は /road_edge_stop/reset。approach:=false が従来の即時停止。1 m は検知位置からの走行距離であり、道路端までの残距離や制動距離は別途実測する。
 
 ### Joyでの開始と道路端停止の解除
 

@@ -155,19 +155,21 @@ class ApproachTest(unittest.TestCase):
 
     def test_distance_and_release(self):
         self.observe()
-        self.odom(5., .21)
+        self.odom(4.95, .99)
+        self.assertFalse(self.node.held)
+        self.odom(5., 1.)
         self.assertTrue(self.node.held)
         self.assertEqual(self.command(.2), Twist())
         self.assertTrue(self.node.reset(None).success)
         self.observe(5.)
         self.assertAlmostEqual(self.command(.2).linear.x, .2)
 
-    def test_stop_height(self):
+    def test_height_does_not_stop_approach(self):
         self.observe(y=.92)
         self.observe(5., y=.935)
-        self.assertTrue(self.node.held)
+        self.assertFalse(self.node.held)
 
-    def test_loss_and_jump(self):
+    def test_loss_and_jump_continue_original_approach(self):
         for change in [dict(measured=False), dict(target=121), dict(y=.87),
                        dict(angle=11.), dict(track_id=3), dict(detected=False)]:
             with self.subTest(change=change):
@@ -175,6 +177,23 @@ class ApproachTest(unittest.TestCase):
                 self.odom(4.9, 0.)
                 self.observe()
                 self.observe(5., **change)
+                self.assertFalse(self.node.held)
+                self.assertEqual(self.node.active_target, 120)
+                self.assertAlmostEqual(self.command(.2).linear.x, .05)
+
+    def test_stale_image_and_missing_command_stop_active_approach(self):
+        for missing in ("image", "command"):
+            with self.subTest(missing=missing):
+                self.node = stop.RoadEdgeStop()
+                self.odom(4.9, 0.)
+                self.observe()
+                self.command(.2)
+                if missing == "image":
+                    self.node.image_stamp = 1.
+                else:
+                    self.node.last_command = float("-inf")
+                self.ros.is_shutdown.side_effect = [False, True]
+                self.node.run()
                 self.assertTrue(self.node.held)
                 self.assertEqual(self.command(.2), Twist())
 
