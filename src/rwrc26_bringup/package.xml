@@ -6,6 +6,7 @@
   <maintainer email="amsl@example.invalid">AMSL</maintainer>
   <license>BSD-3-Clause</license>
   <buildtool_depend>catkin</buildtool_depend>
+  <exec_depend>road_edge_detector</exec_depend>
   <exec_depend>source_costmaps</exec_depend>
   <exec_depend>unidepth_ros</exec_depend>
   <exec_depend>placenav_teb_bridge</exec_depend>
@@ -15,6 +16,8 @@
   <exec_depend>compressed_image_transport</exec_depend>
   <exec_depend>roslaunch</exec_depend>
   <exec_depend>rviz</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>std_srvs</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>visualization_msgs</exec_depend>
   <exec_depend>placenav_viz_msgs</exec_depend>
@@ -24,4 +27,5 @@
   <exec_depend>python3-numpy</exec_depend>
   <exec_depend>python3-opencv</exec_depend>
   <export/>
+  <exec_depend>nav_msgs</exec_depend>
 </package>

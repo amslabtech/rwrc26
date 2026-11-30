@@ -1,0 +1,35 @@
+<?xml version="1.0"?>
+<launch>
+  <arg name="approach_roi" default="false"/>
+  <arg name="target_node" default=""/>
+  <arg name="target_before" default=""/>
+  <arg name="target_after" default=""/>
+
+  <!-- 入力する圧縮画像のトピック -->
+  <arg name="image_topic" default="/usb_cam/image_raw/compressed"/>
+  <!-- パラメータファイル -->
+  <arg name="config" default="$(find road_edge_detector)/config/c2.yaml"/>
+  <!-- 何フレーム連続で検知したら「検知確定」とするか（既存 stop_line_detector の num_detection と同じ意味） -->
+  <arg name="num_detection" default="3"/>
+  <!-- デバッグ画像 /road_edge/debug_image/compressed を配信するか -->
+  <arg name="visualize" default="true"/>
+  <!-- 起動直後から検知するか（false なら /road_edge/enable に true が来るまで止めておく） -->
+  <arg name="start_enabled" default="true"/>
+  <!-- 判定したい道路端（config の targets）のノードの手前だけ配信するか（v0.3。false ならノード番号で絞らない） -->
+  <arg name="use_target_gate" default="true"/>
+
+  <!-- ノード名 road_edge → 配信トピックは /road_edge/detected などになる -->
+  <node pkg="road_edge_detector" type="road_edge_detector_node.py" name="road_edge" output="screen">
+    <rosparam command="load" file="$(arg config)"/>
+    <rosparam if="$(arg approach_roi)" param="roi_upper_left">[0.0, 0.75]</rosparam>
+    <rosparam if="$(arg approach_roi)" param="roi_upper_right">[1.0, 0.75]</rosparam>
+    <param if="$(eval arg('target_node') != '')" name="override_target_node" type="int" value="$(arg target_node)"/>
+    <param if="$(eval arg('target_before') != '')" name="override_target_before" type="int" value="$(arg target_before)"/>
+    <param if="$(eval arg('target_after') != '')" name="override_target_after" type="int" value="$(arg target_after)"/>
+    <param name="image_topic" value="$(arg image_topic)"/>
+    <param name="detection_count_th" value="$(arg num_detection)"/>
+    <param name="visualize" value="$(arg visualize)"/>
+    <param name="start_enabled" value="$(arg start_enabled)"/>
+    <param name="use_target_gate" value="$(arg use_target_gate)"/>
+  </node>
+</launch>

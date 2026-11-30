@@ -1,0 +1,211 @@
+import importlib.util
+import json
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+from sensor_msgs.msg import Joy
+from std_msgs.msg import Bool, String
+from geometry_msgs.msg import Twist
+
+
+spec = importlib.util.spec_from_file_location(
+    "road_edge_stop", Path(__file__).resolve().parents[1] / "scripts/road_edge_stop.py")
+stop = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(stop)
+
+
+class RoadEdgeStopTest(unittest.TestCase):
+    def setUp(self):
+        ros = patch.object(stop, "rospy")
+        self.ros = ros.start()
+        self.addCleanup(ros.stop)
+        self.ros.get_param.side_effect = lambda name, default: default
+        self.node = stop.RoadEdgeStop()
+        self.move = Twist()
+        self.move.linear.x = .2
+
+    def observe(self, target, detected):
+        self.node.observe_target(String(data=json.dumps(dict(target=target, detected=detected))))
+
+    def output_speed(self):
+        self.node.command(self.move)
+        return self.node.output.publish.call_args[0][0].linear.x
+
+    def test_release_applies_only_to_target_that_stopped(self):
+        self.observe(1, True)
+        self.assertEqual(self.output_speed(), 0.)
+        self.observe(1, True)
+        self.assertEqual(self.output_speed(), 0.)
+        self.assertTrue(self.node.reset(None).success)
+        self.observe(1, True)
+        self.assertEqual(self.output_speed(), .2)
+        self.observe(2, True)
+        self.assertEqual(self.output_speed(), 0.)
+        self.observe(2, False)
+        self.assertTrue(self.node.reset(None).success)
+        for target in (1, 2):
+            self.observe(target, True)
+            self.assertEqual(self.output_speed(), .2)
+        self.node.last_observation = float("-inf")
+        self.assertEqual(self.output_speed(), 0.)
+        self.assertFalse(self.node.reset(None).success)
+
+    def test_different_active_target_cannot_be_released_by_mistake(self):
+        self.observe(1, True)
+        self.observe(2, True)
+        self.assertFalse(self.node.reset(None).success)
+        self.assertEqual(self.output_speed(), 0.)
+        self.observe(None, False)
+        self.assertTrue(self.node.reset(None).success)
+        self.observe(2, True)
+        self.assertEqual(self.output_speed(), 0.)
+
+    def test_reset_without_stop_does_not_consume_target(self):
+        self.observe(1, False)
+        self.assertTrue(self.node.reset(None).success)
+        self.observe(1, True)
+        self.assertEqual(self.output_speed(), 0.)
+
+    def test_ungated_detections_can_stop_again(self):
+        self.node.observe(Bool(data=True))
+        self.assertFalse(self.node.reset(None).success)
+        self.node.observe(Bool(data=False))
+        self.assertTrue(self.node.reset(None).success)
+        self.node.observe(Bool(data=True))
+        self.assertEqual(self.output_speed(), 0.)
+
+
+    def test_circle_releases_once_per_press(self):
+        self.observe(120, True)
+        self.node.joy(Joy(buttons=[0, 1]))
+        self.assertEqual(self.output_speed(), .2)
+        self.observe(130, True)
+        self.node.joy(Joy(buttons=[0, 1]))
+        self.assertEqual(self.output_speed(), 0.)
+        self.node.joy(Joy(buttons=[0, 0]))
+        self.node.joy(Joy(buttons=[0, 1]))
+        self.assertEqual(self.output_speed(), .2)
+
+    def test_release_interfaces_are_exclusive(self):
+        self.ros.Service.assert_not_called()
+        self.assertIn("/joy", [c.args[0] for c in self.ros.Subscriber.call_args_list])
+        self.ros.Subscriber.reset_mock()
+        self.ros.get_param.side_effect = lambda name, default: {
+            "~release_mode": "service", "~once_per_target": True}.get(name, default)
+        self.node = stop.RoadEdgeStop()
+        self.assertNotIn("/joy", [c.args[0] for c in self.ros.Subscriber.call_args_list])
+        self.assertEqual(self.ros.Service.call_args.args[0], "~reset")
+        self.observe(120, True)
+        self.assertEqual(self.output_speed(), 0.)
+        self.assertTrue(self.node.reset(None).success)
+        self.observe(120, True)
+        self.assertEqual(self.output_speed(), .2)
+        self.observe(130, True)
+        self.assertEqual(self.output_speed(), 0.)
+
+    def test_short_joy_cannot_release_or_rearm(self):
+        self.observe(120, True)
+        self.node.joy(Joy(buttons=[1]))
+        self.assertEqual(self.output_speed(), 0.)
+        self.node.joy(Joy(buttons=[0, 1]))
+        self.observe(130, True)
+        self.node.joy(Joy(buttons=[]))
+        self.node.joy(Joy(buttons=[0, 1]))
+        self.assertEqual(self.output_speed(), 0.)
+
+
+class ApproachTest(unittest.TestCase):
+    def setUp(self):
+        ros = patch.object(stop, "rospy")
+        self.ros = ros.start()
+        self.addCleanup(ros.stop)
+        params = {"~approach": True, "~once_per_target": True}
+        self.ros.get_param.side_effect = lambda key, default: params.get(key, default)
+        self.ros.Time.now.return_value.to_sec.return_value = 5.
+        self.node = stop.RoadEdgeStop()
+        self.odom(4.9, 0.)
+
+    def odom(self, stamp, x):
+        sample = stop.Odometry()
+        sample.header.stamp = stop.Odometry().header.stamp.from_sec(stamp)
+        sample.pose.pose.position.x = x
+        self.node.odometry(sample)
+
+    def observe(self, stamp=4.9, y=.8, angle=0., **extra):
+        status = dict(target=120, detected=True, measured=True, track_id=2,
+                      image_stamp=stamp, y=y, angle=angle)
+        status.update(extra)
+        self.node.observe_target(String(data=json.dumps(status)))
+
+    def command(self, speed, angular=0.):
+        cmd = Twist()
+        cmd.linear.x, cmd.angular.z = speed, angular
+        self.node.command(cmd)
+        return self.node.output.publish.call_args[0][0]
+
+    def test_limited_command_and_planner_stop(self):
+        self.observe()
+        self.assertFalse(self.node.held)
+        self.assertAlmostEqual(self.command(.2, .4).angular.z, .1)
+        self.assertAlmostEqual(self.command(.2).linear.x, .05)
+        self.assertEqual(self.command(0., .5), Twist())
+        self.assertEqual(self.command(-.1), Twist())
+        self.assertAlmostEqual(self.command(.02).linear.x, .02)
+
+    def test_distance_and_release(self):
+        self.observe()
+        self.odom(4.95, .99)
+        self.assertFalse(self.node.held)
+        self.odom(5., 1.)
+        self.assertTrue(self.node.held)
+        self.assertEqual(self.command(.2), Twist())
+        self.assertTrue(self.node.reset(None).success)
+        self.observe(5.)
+        self.assertAlmostEqual(self.command(.2).linear.x, .2)
+
+    def test_height_does_not_stop_approach(self):
+        self.observe(y=.92)
+        self.observe(5., y=.935)
+        self.assertFalse(self.node.held)
+
+    def test_loss_and_jump_continue_original_approach(self):
+        for change in [dict(measured=False), dict(target=121), dict(y=.87),
+                       dict(angle=11.), dict(track_id=3), dict(detected=False)]:
+            with self.subTest(change=change):
+                self.node = stop.RoadEdgeStop()
+                self.odom(4.9, 0.)
+                self.observe()
+                self.observe(5., **change)
+                self.assertFalse(self.node.held)
+                self.assertEqual(self.node.active_target, 120)
+                self.assertAlmostEqual(self.command(.2).linear.x, .05)
+
+    def test_stale_image_and_missing_command_stop_active_approach(self):
+        for missing in ("image", "command"):
+            with self.subTest(missing=missing):
+                self.node = stop.RoadEdgeStop()
+                self.odom(4.9, 0.)
+                self.observe()
+                self.command(.2)
+                if missing == "image":
+                    self.node.image_stamp = 1.
+                else:
+                    self.node.last_command = float("-inf")
+                self.ros.is_shutdown.side_effect = [False, True]
+                self.node.run()
+                self.assertTrue(self.node.held)
+                self.assertEqual(self.command(.2), Twist())
+
+    def test_stale_image_or_missing_odometry(self):
+        self.node.position = None
+        self.observe()
+        self.assertTrue(self.node.held)
+        self.node = stop.RoadEdgeStop()
+        self.odom(4.9, 0.)
+        self.observe(stamp=1.)
+        self.assertTrue(self.node.held)
+
+
+if __name__ == "__main__":
+    unittest.main()

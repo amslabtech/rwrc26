@@ -19,7 +19,8 @@ local_costmap:
     - {name: inflation, type: "costmap_2d::InflationLayer"}
 
   d435:
-    enabled: true
+    # enabled: true
+    enabled: false
     voxel_decay: 8.0 # 0.8
     decay_model: 0
     voxel_size: 0.05
