@@ -8,7 +8,7 @@ import time
 import rospy
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
-from sensor_msgs.msg import Joy
+from sensor_msgs.msg import Joy, PointCloud2
 from std_msgs.msg import Bool, String
 from std_srvs.srv import Trigger, TriggerResponse
 
@@ -27,6 +27,17 @@ class RoadEdgeStop:
             raise ValueError("detection_timeout must be positive and finite")
         self.approach = rospy.get_param("~approach", False)
         self.once = rospy.get_param("~once_per_target", False)
+        self.queue_sections = rospy.get_param("~queue_sections", [])
+        self.queue_target = None
+        self.last_queue_command = float("-inf")
+        if self.queue_sections:
+            targets = rospy.get_param("~line_targets", [])
+            previous_end = -1
+            for start, end in self.queue_sections:
+                if (type(start) is not int or type(end) is not int or
+                        not previous_end < start <= end or end not in targets):
+                    raise ValueError("queue_sections must be ordered, disjoint and end at configured stop lines")
+                previous_end = end
         self.active_target = None
         if self.approach:
             self.speed = float(rospy.get_param("~approach_speed", 0.05))
@@ -38,6 +49,12 @@ class RoadEdgeStop:
             self.position = self.frame = None
             self.distance = 0.
         self.output = rospy.Publisher("~output", Twist, queue_size=1)
+        if self.queue_sections:
+            self.queue_mode = rospy.Publisher("~queue_active", Bool, queue_size=1, latch=True)
+            self.queue_mode.publish(False)
+            self.cloud_stamp = float("-inf")
+            rospy.Subscriber("/obstacles/d435/points", PointCloud2, self.queue_cloud, queue_size=1)
+            rospy.Subscriber("/placenav_teb_bridge/queue_cmd_vel", Twist, self.queue_command, queue_size=1)
         rospy.Subscriber("~input", Twist, self.command, queue_size=1)
         if self.approach:
             rospy.Subscriber("~odom", Odometry, self.odometry, queue_size=1)
@@ -85,6 +102,26 @@ class RoadEdgeStop:
                 raise ValueError("expected a detection flag and a target node")
         except (KeyError, TypeError, ValueError) as exc:
             rospy.logwarn_throttle(2.0, "Invalid road edge gate status: %s", exc)
+            return
+        if self.queue_sections:
+            node = status.get("node")
+            if type(node) is not int:
+                return
+            with self.lock:
+                if self.queue_target is None:
+                    for start, end in self.queue_sections:
+                        if start <= node <= end and end not in self.released_targets:
+                            self.queue_target = end
+                            self.output.publish(Twist())
+                            self.last_queue_command = float("-inf")
+                            self.queue_mode.publish(True)
+                            break
+                elif node > self.queue_target and not self.held:
+                    self.held_target = self.queue_target
+                    self.held = True
+                    self.output.publish(Twist())
+                    rospy.logwarn("Passed stop-line node %s without confirmation; holding", self.queue_target)
+                self.record_detection(detected, target)
             return
         if self.approach:
             with self.lock:
@@ -162,8 +199,21 @@ class RoadEdgeStop:
                 self.held = True
                 self.output.publish(Twist())
 
+    def queue_cloud(self, msg):
+        with self.lock:
+            self.cloud_stamp = msg.header.stamp.to_sec()
+
+    def queue_command(self, msg):
+        with self.lock:
+            if self.queue_target is not None:
+                self.last_queue_command = time.monotonic()
+                ready = self.fresh() and self.recent(self.cloud_stamp) and not self.held
+                self.output.publish(msg if ready else Twist())
+
     def command(self, msg):
         with self.lock:
+            if self.queue_target is not None:
+                return
             self.last_command = time.monotonic()
             if self.active_target is not None:
                 if (not self.fresh() or not self.recent(self.image_stamp) or not self.recent(self.odom_stamp)
@@ -192,6 +242,9 @@ class RoadEdgeStop:
             if self.held_target is not None:
                 if self.once or not self.approach:
                     self.released_targets.add(self.held_target)
+                if self.queue_target == self.held_target:
+                    self.queue_target = None
+                    self.queue_mode.publish(False)
                 self.held_target = None
             self.held = False
             return TriggerResponse(True, "Released; awaiting next planner command")
@@ -209,7 +262,8 @@ class RoadEdgeStop:
                         or not self.recent(self.image_stamp) or time.monotonic() - self.odom_recv > self.timeout
                         or time.monotonic() - self.last_command > self.timeout):
                     self.latch("approach input timeout")
-                if self.held or not self.fresh():
+                queue_stale = self.queue_target is not None and time.monotonic() - self.last_queue_command > self.timeout
+                if self.held or not self.fresh() or queue_stale:
                     self.output.publish(Twist())
             time.sleep(0.1)
 

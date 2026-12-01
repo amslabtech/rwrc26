@@ -96,7 +96,7 @@ class Detector:
                       and row is not None and abs(row - self.row) <= 0.06)
         self.count = self.count + 1 if continuous else int(row is not None)
         self.last_stamp, self.target, self.row = stamp, target, row
-        self.pub.publish(json.dumps(dict(image_stamp=stamp, target=target, row=row, detected=self.count >= 3)))
+        self.pub.publish(json.dumps(dict(image_stamp=stamp, node=loc[1], target=target, row=row, detected=self.count >= 3)))
 
 
 if __name__ == "__main__":

@@ -44,6 +44,34 @@ inline bool footprintSafe(costmap_2d::Costmap2D& map, const std::vector<geometry
   }
   return true;
 }
+// Scale a forward command along its existing arc; never steer around a blocked cell.
+inline geometry_msgs::Twist limitQueueCommand(costmap_2d::Costmap2D& map,
+    const std::vector<geometry_msgs::Point>& footprint, const PathPose& robot,
+    geometry_msgs::Twist command, double stop_distance, double slow_distance) {
+  if (command.linear.x <= 0.) return geometry_msgs::Twist();
+  const double curvature = command.angular.z / command.linear.x;
+  double radius = 0.;
+  for (const auto& point : footprint) radius = std::max(radius, std::hypot(point.x, point.y));
+  const int steps = std::max(1, static_cast<int>(std::ceil(
+      slow_distance * (1. + radius * std::abs(curvature)) / (0.5 * map.getResolution()))));
+  for (int i = 0; i <= steps; ++i) {
+    const double distance = slow_distance * i / steps;
+    const double turn = curvature * distance;
+    const double forward = std::abs(curvature) < 1e-6 ? distance : std::sin(turn) / curvature;
+    const double lateral = std::abs(curvature) < 1e-6 ? 0. : (1. - std::cos(turn)) / curvature;
+    const PathPose pose{robot.x + std::cos(robot.yaw)*forward - std::sin(robot.yaw)*lateral,
+                        robot.y + std::sin(robot.yaw)*forward + std::cos(robot.yaw)*lateral,
+                        robot.yaw + turn};
+    if (!footprintSafe(map, footprint, pose)) {
+      const double clearance = distance - slow_distance / steps;
+      const double scale = std::max(0., (clearance - stop_distance) / (slow_distance - stop_distance));
+      command.linear.x *= scale;
+      command.angular.z *= scale;
+      break;
+    }
+  }
+  return command;
+}
 class RetainedPath {
 public:
   std::vector<PathPose> poses;

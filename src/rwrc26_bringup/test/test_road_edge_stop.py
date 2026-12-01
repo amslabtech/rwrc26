@@ -2,7 +2,7 @@ import importlib.util
 import json
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from sensor_msgs.msg import Joy
 from std_msgs.msg import Bool, String
@@ -31,6 +31,38 @@ class RoadEdgeStopTest(unittest.TestCase):
     def output_speed(self):
         self.node.command(self.move)
         return self.node.output.publish.call_args[0][0].linear.x
+
+    def test_queue_control_until_white_line_release(self):
+        config = {"~once_per_target": True, "~queue_sections": [[309,310],[738,741]],
+                  "~line_targets": [310,741]}
+        self.ros.get_param.side_effect = lambda name, default: config.get(name, default)
+        self.ros.Publisher.side_effect = lambda *args, **kwargs: MagicMock()
+        self.node = stop.RoadEdgeStop()
+        self.ros.Time.now.return_value.to_sec.return_value = 100.
+        def status(node, target=None, detected=False):
+            self.node.observe_target(String(data=json.dumps(
+                dict(node=node, target=target, detected=detected))))
+        status(308)
+        self.assertEqual(self.output_speed(), .2)
+        for start, end in config["~queue_sections"]:
+            status(start)
+            self.node.queue_mode.publish.assert_called_with(True)
+            self.node.command(self.move)
+            self.assertEqual(self.node.output.publish.call_args.args[0].linear.x, 0.)
+            self.node.cloud_stamp = 90.
+            self.node.queue_command(self.move)
+            self.assertEqual(self.node.output.publish.call_args.args[0].linear.x, 0.)
+            self.node.cloud_stamp = 100.
+            self.node.queue_command(self.move)
+            self.assertEqual(self.node.output.publish.call_args.args[0].linear.x, .2)
+            status(end, end, True)
+            self.node.queue_command(self.move)
+            self.assertEqual(self.node.output.publish.call_args.args[0].linear.x, 0.)
+            self.assertTrue(self.node.reset(None).success)
+            self.node.queue_mode.publish.assert_called_with(False)
+            status(end, end, True)
+            self.assertIsNone(self.node.queue_target)
+            self.assertEqual(self.output_speed(), .2)
 
     def test_release_applies_only_to_target_that_stopped(self):
         self.observe(1, True)
