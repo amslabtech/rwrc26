@@ -11,49 +11,43 @@ from std_msgs.msg import String
 
 
 def stripe_row(image, near, min_width):
-    # Use one working resolution so pixel thresholds also apply to larger C2 frames.
-    frame = cv2.resize(image, (640, 413), interpolation=cv2.INTER_AREA)
-    hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
-    # Average pavement texture before checking brightness on both sides of a stripe.
-    value = cv2.blur(hsv[:, :, 2], (7, 3)).astype(np.int16)
-    middle = value[8:-8]
-    contrast = middle - np.maximum(value[:-16], value[16:])
-    mask = np.uint8((contrast >= 13) & (middle >= 85) & (hsv[8:-8, :, 1] <= 100)) * 255
-    top = int(413 * 0.58)
-    lines = cv2.HoughLinesP(mask[top:], 1, np.pi / 180, 38,
-                            minLineLength=int(640 * min_width), maxLineGap=18)
-    rows = []
-    if lines is not None:
-        for x1, y1, x2, y2 in lines[:, 0]:
-            dx = x2 - x1
-            if dx <= 0 or abs(y2 - y1) > 0.32 * dx or x1 > 370 or x2 < 270:
-                continue
-            center_y = y1 + (320 - x1) * (y2 - y1) / dx
-            rows.append((center_y + top + 8) / 413)
-    close = [row for row in rows if row >= near]
-    if close:
-        return max(close)
-
-    # Look for a thin transverse stripe before it reaches the near row.
-    # On the C2 view its centre can be only a few pixels brighter than the
-    # adjacent asphalt. Compare both sides at short range to reject shadows.
-    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-    gray = cv2.blur(gray, (9, 1)).astype(np.int16)
-    columns = np.arange(320 - int(320 * min_width), 321 + int(320 * min_width), 2)
-    first = max(5, int((near - 0.09) * 413))
-    last = min(gray.shape[0] - 5, int(near * 413) + 1)
-    centers = np.arange(first, last)
-    early = []
-    for slope in (-0.08, -0.04, 0., 0.04, 0.08):
-        ys = centers[:, None] + np.rint((columns - 320) * slope).astype(int)
-        ys = np.clip(ys, 4, gray.shape[0] - 5)
-        peak = gray[ys, columns]
-        baseline = np.maximum(gray[ys - 4, columns], gray[ys + 4, columns])
-        bright = (peak - baseline >= 17) & (hsv[ys, columns, 1] < 90)
-        matches = centers[np.mean(bright, axis=1) >= 0.60]
-        if matches.size:
-            early.append(matches[-1] / 413)
-    return max(early, default=None)
+    """Find long, thin white tape with similar pavement on both sides."""
+    frame = cv2.resize(image, (960, 620), interpolation=cv2.INTER_AREA)
+    height, width = frame.shape[:2]
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY).astype(np.int16)
+    top = int((near - 0.09) * height)
+    # Pixel pairs span the narrow tape in the forward camera view. A curb or
+    # shadow boundary generally has a bright side instead of a bright centre.
+    gap = 5
+    rows = gray[top:height-gap]
+    contrast = rows - np.maximum(gray[top-gap:height-2*gap], gray[top+gap:])
+    hsv = cv2.cvtColor(frame[top:height-gap], cv2.COLOR_BGR2HSV)
+    paint = (contrast >= 25) & (rows >= 130) & (hsv[:, :, 1] <= 60)
+    lines = cv2.HoughLinesP(paint.astype(np.uint8), 1, np.pi / 360, 45,
+                            minLineLength=max(120, int(width * min_width)), maxLineGap=12)
+    if lines is None:
+        return None
+    candidates = []
+    for x1, y1, x2, y2 in lines[:, 0]:
+        dx = x2 - x1
+        if dx <= 0 or abs(y2 - y1) > 0.34 * dx or x1 > width * 0.62 or x2 < width * 0.45:
+            continue
+        xs = np.arange(x1, x2 + 1, 2)
+        ys = np.rint(y1 + (xs - x1) * (y2 - y1) / dx).astype(int)
+        # Require paint along the measured segment, including both ends, so
+        # aligned paving joints cannot accumulate votes across empty gaps.
+        support = paint[ys, xs]
+        if min(part.mean() for part in np.array_split(support, 3)) < 0.52:
+            continue
+        ys += top
+        if ys.min() < 12 or ys.max() + 12 >= height:
+            continue
+        above = np.median(frame[ys - 12, xs], axis=0)
+        below = np.median(frame[ys + 12, xs], axis=0)
+        if np.max(np.abs(above - below)) > 30:
+            continue
+        candidates.append(float(np.median(ys)) / height)
+    return max(candidates, default=None)
 
 
 class Detector:
@@ -61,7 +55,7 @@ class Detector:
         self.targets = rospy.get_param("~targets", [])
         if not self.targets or any(type(n) is not int or n < 0 for n in self.targets):
             raise ValueError("Set targets to a list of stop-line node numbers from the active map")
-        self.radius = rospy.get_param("~node_radius", 2)
+        self.radius = rospy.get_param("~node_radius", 0)
         self.near = rospy.get_param("~near_row", 0.82)
         self.width = rospy.get_param("~min_width", 0.20)
         if type(self.radius) is not int or self.radius < 0 or not 0.58 <= self.near < 1 or not 0 < self.width <= 1:

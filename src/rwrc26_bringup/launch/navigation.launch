@@ -2,8 +2,7 @@
   <!-- Robot drivers/TF and the GPU model server must already be running. -->
   <arg name="image_topic" default="/usb_cam/image_raw"/>
   <arg name="stop_line_stop" default="false"/>
-  <arg name="stop_line_targets" default="[]"/>
-  <arg name="stop_line_node_radius" default="2"/>
+  <arg name="stop_line_node_radius" default="0"/>
   <arg name="stop_line_near_row" default="0.82"/>
   <arg name="stop_line_min_width" default="0.20"/>
   <arg name="road_edge_stop" default="false"/>
@@ -26,6 +25,7 @@
   <arg name="cloud_stride" default="4"/>
   <arg name="placenav_src" default="/home/user/ws/src/PlaceNav/src"/>
   <arg name="topomap_dir" default="whill_odometry_tsukuba_3.5"/>
+  <arg name="stop_line_targets" default="$(eval '[310, 741]' if arg('topomap_dir').rstrip('/').split('/')[-1] == 'whill_short_route_adaptive_c2_tsukuba_2.0' else '[]')"/>
   <arg name="wp_model" default="omnivla_edge"/>
   <arg name="pr_model" default="cosplace"/>
   <arg name="subgoal_mode" default="place_recognition"/>
