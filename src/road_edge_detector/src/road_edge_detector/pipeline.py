@@ -54,14 +54,20 @@ def gate_kwargs(cfg):
               pass_y=float(cfg.get("pass_y", 0.90)), pass_jump=float(cfg.get("pass_jump", 0.15)),
               arm_before=int(cfg.get("pass_arm_before", 1)), pass_from=float(cfg.get("pass_from", 0.80)),
               acq_y=float(cfg.get("acq_y", 0.75)), reacq_back=float(cfg.get("reacq_back", 0.03)),
-              reacq_fwd=float(cfg.get("reacq_fwd", 0.08)), pub_min_y=float(cfg.get("pub_min_y", 0.655)))
+              reacq_fwd=float(cfg.get("reacq_fwd", 0.08)), pub_min_y=float(cfg.get("pub_min_y", 0.655)),
+              reacq_track=bool(cfg.get("reacq_track", False)), reacq_rate=float(cfg.get("reacq_rate", 0.0)),
+              reacq_time=float(cfg.get("reacq_time", 3.0)), reacq_track_after=int(cfg.get("reacq_track_after", 0)),
+              reenter_back=bool(cfg.get("reenter_back", False)), confirm_paint=int(cfg.get("confirm_paint", 0)),
+              cross_stop=int(cfg.get("cross_stop", 0)), cross_frames=int(cfg.get("cross_frames", 2)),
+              cross_publish=bool(cfg.get("cross_publish", False)), cross_pub_time=float(cfg.get("cross_pub_time", 0.0)))
     return kw
 
 
 class PipelineOutput(object):
     """1 フレームの結果"""
     __slots__ = ("detected", "normalized_y", "pixel_y", "detected_raw", "raw_y", "target", "state", "passed",
-                 "near_ignored", "confirmed_ungated", "y_ungated", "track_pts", "res", "node")
+                 "near_ignored", "unconfirmed", "line_paint", "on_crosswalk", "cross", "confirmed_ungated", "y_ungated",
+                 "track_pts", "res", "node")
 
     def __init__(self, **kw):
         for k in self.__slots__:
@@ -89,6 +95,7 @@ class RoadEdgePipeline(object):
         self._trk_for = ""
         self._pts = None
         self._pts_y = None
+        self._paint = (None, None)       # (追っている線の番号, その線の向こうに白線が見えた区間の数)。位置を保っているフレームで使う
 
     # ------------------------------------------------------------------
     @property
@@ -118,16 +125,25 @@ class RoadEdgePipeline(object):
     def update(self, res, stamp=None, orig_height=None):
         """検知の結果 res（RoadEdgeDetector.detect の戻り値）で、連続検出と絞り込みを進める"""
         conf, ty = self.tracker.update(res["found"], res["normalized_y"], res["support"], res["trusted"], stamp=stamp)
-        near_ignored = False
+        near_ignored = unconfirmed = False
+        cross = ""
+        paint = self._line_paint(res, conf, ty)
         if self.gate is not None:
-            out, oy = self.gate.end_frame(conf, ty, self.tracker.track_id, self.tracker.y0)
+            out, oy = self.gate.end_frame(conf, ty, self.tracker.track_id, self.tracker.y0,
+                                          stamp=self.tracker._clock, paint=paint,
+                                          oncw=res.get("on_crosswalk"), bottom_y=res.get("bottom_y"))
             near_ignored = bool(self.gate.blocked)
+            unconfirmed = bool(self.gate.unconfirmed)
+            cross = self.gate.cross
             state = self.gate.state
         else:
             out, oy = conf, (ty if conf else None)
             state = "approach" if conf else "off"
         out = bool(out)
-        if out:                          # 配信している線全体（デバッグ画像のマゼンタ）
+        if out and cross == "publish":   # 横断歩道に入ったので代わりに配信している（cross_publish）: ROI の下の縁を描く
+            self._pts = res.get("bottom_pts")
+            self._pts_y = oy
+        elif out:                        # 配信している線全体（デバッグ画像のマゼンタ）
             self._pts = published_pts(res, oy, self._pts, self._pts_y)
             self._pts_y = oy
         else:
@@ -137,6 +153,7 @@ class RoadEdgePipeline(object):
                               pixel_y=(float(oy) * H if (out and H) else None),
                               detected_raw=bool(res["found"]), raw_y=res["normalized_y"], target=self.target,
                               state=state, passed=(state == "passed"), near_ignored=near_ignored,
+                              unconfirmed=unconfirmed, line_paint=paint, on_crosswalk=res.get("on_crosswalk"), cross=cross,
                               confirmed_ungated=bool(conf), y_ungated=(ty if conf else None), track_pts=self._pts,
                               res=res, node=(self.gate.node if self.gate is not None else None))
 
@@ -147,7 +164,32 @@ class RoadEdgePipeline(object):
         H = orig_size[1] if orig_size else img.shape[0]
         return self.update(res, stamp=stamp, orig_height=H)
 
+    def _line_paint(self, res, conf, ty):
+        """
+        追っている線の向こうに横断歩道の白線が見えた区間の数（検知器の cw_paint。2026-12-01、confirm_paint で使う）。
+        このフレームの候補のうち、追っている位置から 0.004 以内の線の値。連続検出が位置を保っているだけのフレームは、
+        同じ線の直前の値を使う。分からなければ None
+        """
+        if not conf or ty is None:
+            self._paint = (None, None)
+            return None
+        tid = self.tracker.track_id
+        best = None
+        for c in res.get("cands") or ():
+            if "cw_paint" in c and abs(c["norm_y"] - ty) <= 0.004 and (best is None or
+                                                                       abs(c["norm_y"] - ty) < abs(best["norm_y"] - ty)):
+                best = c
+        if best is not None:
+            v = int(best["cw_paint"])
+        elif self.tracker.hold and self._paint[0] == tid:
+            v = self._paint[1]
+        else:
+            v = None
+        self._paint = (tid, v)
+        return v
+
     def reset(self):
         """連続検出をやり直す（~enable で止めたときなど）"""
         self.tracker.reset()
         self._pts = self._pts_y = None
+        self._paint = (None, None)
