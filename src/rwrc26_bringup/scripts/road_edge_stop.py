@@ -37,6 +37,7 @@ class RoadEdgeStop:
         if type(self.node_after) is not int or self.node_after < 0:
             raise ValueError("Stop-line node_after must be a nonnegative integer")
         self.queue_target = None
+        self.queue_yield = False  # queue_zone: let the planner's command through (stuck too long)
         self.last_queue_command = float("-inf")
         if self.queue_sections:
             previous_end = -1
@@ -67,6 +68,7 @@ class RoadEdgeStop:
             self.queue_mode = rospy.Publisher("~queue_active", Bool, queue_size=1, latch=True)
             self.queue_mode.publish(False)
             rospy.Subscriber("/placenav_teb_bridge/queue_cmd_vel", Twist, self.queue_command, queue_size=1)
+            rospy.Subscriber("~queue_yield", Bool, self.queue_yield_changed, queue_size=1)
         rospy.Subscriber("~input", Twist, self.command, queue_size=1)
         if self.approach:
             rospy.Subscriber("/odom" if self.white_line_advance else "~odom", Odometry, self.odometry, queue_size=1)
@@ -124,6 +126,7 @@ class RoadEdgeStop:
                     for start, end in self.queue_sections:
                         if start <= node <= end and end not in self.released_targets:
                             self.queue_target = end
+                            self.queue_yield = False
                             self.output.publish(Twist())
                             self.last_queue_command = float("-inf")
                             self.queue_mode.publish(True)
@@ -216,15 +219,22 @@ class RoadEdgeStop:
                 self.held = True
                 self.output.publish(Twist())
 
+    def queue_yield_changed(self, msg):
+        with self.lock:
+            if self.queue_target is not None and msg.data != self.queue_yield:
+                self.queue_yield = msg.data
+                rospy.loginfo("Queue section %s: %s", self.queue_target,
+                              "planner command passes (queue yield)" if msg.data else "queue command again")
+
     def queue_command(self, msg):
         with self.lock:
-            if self.queue_target is not None:
+            if self.queue_target is not None and not self.queue_yield:
                 self.last_queue_command = time.monotonic()
                 self.forward_command(msg)
 
     def command(self, msg):
         with self.lock:
-            if self.queue_target is not None:
+            if self.queue_target is not None and not self.queue_yield:
                 return
             self.forward_command(msg)
 
@@ -259,6 +269,7 @@ class RoadEdgeStop:
                     self.released_targets.add(self.held_target)
                 if self.queue_target == self.held_target:
                     self.queue_target = None
+                    self.queue_yield = False
                     self.queue_mode.publish(False)
                 self.held_target = None
             self.held = False
@@ -277,7 +288,8 @@ class RoadEdgeStop:
                         or not self.recent(self.image_stamp) or time.monotonic() - self.odom_recv > self.timeout
                         or time.monotonic() - self.last_command > self.timeout):
                     self.latch("approach input timeout")
-                queue_stale = self.queue_target is not None and time.monotonic() - self.last_queue_command > self.timeout
+                queue_stale = (self.queue_target is not None and not self.queue_yield and
+                               time.monotonic() - self.last_queue_command > self.timeout)
                 if self.held or not self.fresh() or queue_stale:
                     self.output.publish(Twist())
             time.sleep(0.1)

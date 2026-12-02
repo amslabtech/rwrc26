@@ -1,0 +1,49 @@
+# 白線の待機列区間での走行（queue_zone ノード）の設定。doc/QUEUE_ZONE.md 参照。
+# 区間（[待機列を始めるノード, 白線停止ノード]）は placenav.yaml の white_line.queue_sections で指定する。
+# 区間への出入りと白線での停止は stop_line_stop が行う。トポロジカルマップは読むだけ。
+
+# ---- 速度・向き ----
+max_speed: 0.30             # m/s。区間内の最高速度
+min_speed: 0.05             # m/s。前の物に近づくときの最低速度（停止距離まで寄るため）
+max_angular: 0.40           # rad/s
+accel: 0.30                 # m/s^2。加速（減速は即時）
+heading_gain: 1.0           # rad/s per rad。記録された向きとの差に掛ける
+rotate_in_place_deg: 35.0   # 向きの差がこれを超えたらその場で旋回
+rotate_done_deg: 15.0       # その場旋回をやめる向きの差
+rotate_speed: 0.30          # rad/s。その場旋回の速さ
+heading_max_distance: 10.0  # m。画像の向きの測定を使う走行距離の上限
+heading_max_nodes: 8        # 測定したノードとサブゴールの差の上限
+heading_max_age: 15.0       # s。区間に入る前の画像の測定を使う上限
+
+# ---- 車間 ----
+stop_gap: 1.5               # m（前端から）。これ以下で停止
+resume_gap: 2.0             # m。これを超えた状態が resume_time 続いたら再発進
+resume_time: 1.0            # s
+slow_gap: 2.5               # m。これより近いと減速（gap/max_range 以下にする）
+gap_timeout: 0.6            # s。車間がこれより古いと測れないとみなして停止
+
+# ---- 止まり続けたとき（ルール：90 秒止まり続けると失格） ----
+stuck_time: 75.0            # s。前進しない状態がこれだけ続いたら、通常のナビゲーション（OmniVLA + TEB）に任せる
+resume_after_nodes: 1       # サブゴールがこれだけ進んだら待機列モードに戻る（0: その区間では戻らない）
+
+# ---- その他 ----
+localization_timeout: 1.5   # s。現在ノードがこれだけ届かなければ停止
+rate: 15.0                  # Hz。区間内で指令を出す周期
+
+# ---- 深度点群からの車間計測 ----
+gap:
+  camera_height: 0.6075     # m。床からカメラまで（この高さに合うよう深度の縮尺を直す）
+  front_x: 0.85             # m。base_link から前端まで
+  half_width: 0.50          # m。車線の半幅（車体 0.30 + 余裕）
+  min_height: 0.15          # m。床からこの高さ以上を障害物にする
+  max_height: 1.80
+  max_range: 2.5            # m（前端から）。3 m より先は遠景が押し込まれて誤検知するため
+  min_points: 8             # 障害物とみなす点の数（近い方から数えてこの番目の距離を車間にする）
+  floor_min_depression_deg: 10.0
+  floor_max_azimuth_deg: 40.0
+  floor_tolerance: 0.05
+  floor_max_tilt_deg: 15.0
+  floor_min_inliers: 200
+  ransac_iterations: 80
+  min_scale: 0.2
+  max_scale: 3.0

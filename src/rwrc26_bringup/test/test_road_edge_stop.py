@@ -64,6 +64,45 @@ class RoadEdgeStopTest(unittest.TestCase):
             self.assertIsNone(self.node.queue_target)
             self.assertEqual(self.output_speed(), .2)
 
+    def test_queue_yield_passes_the_planner_command(self):
+        config = {"~once_per_target": True, "~queue_sections": [[309, 310]]}
+        self.ros.get_param.side_effect = lambda name, default: config.get(name, default)
+        self.ros.Publisher.side_effect = lambda *args, **kwargs: MagicMock()
+        self.node = stop.RoadEdgeStop()
+        turn = Twist()
+        turn.linear.x = .1
+
+        def status(node, target=None, detected=False):
+            self.node.observe_target(String(data=json.dumps(dict(node=node, target=target, detected=detected))))
+
+        def sent():
+            return self.node.output.publish.call_args.args[0].linear.x
+        status(309)
+        self.node.queue_command(turn)
+        self.assertEqual(sent(), .1)
+        self.node.command(self.move)                 # TEB's command is ignored in the queue section
+        self.assertEqual(sent(), .1)
+        self.node.queue_yield_changed(Bool(data=True))  # queue_zone: stuck too long
+        self.node.command(self.move)
+        self.assertEqual(sent(), .2)
+        self.node.queue_command(turn)                # queue commands are ignored while yielding
+        self.assertEqual(sent(), .2)
+        self.node.last_queue_command = float("-inf")  # no queue command is not stale while yielding
+        self.assertFalse(self.node.queue_target is not None and not self.node.queue_yield)
+        self.node.queue_yield_changed(Bool(data=False))
+        self.node.command(self.move)
+        self.assertEqual(sent(), .2)                 # unchanged: TEB ignored again
+        self.node.queue_command(turn)
+        self.assertEqual(sent(), .1)
+        status(310, 310, True)                       # white line: stopped and released by the operator
+        self.node.queue_yield_changed(Bool(data=True))
+        self.node.command(self.move)
+        self.assertEqual(sent(), 0.)                 # yielding never overrides the white-line hold
+        self.assertTrue(self.node.reset(None).success)
+        self.assertFalse(self.node.queue_yield)
+        self.node.queue_yield_changed(Bool(data=True))  # outside a section the flag is ignored
+        self.assertFalse(self.node.queue_yield)
+
     def test_release_applies_only_to_target_that_stopped(self):
         self.observe(1, True)
         self.assertEqual(self.output_speed(), 0.)
