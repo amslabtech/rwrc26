@@ -1,9 +1,9 @@
 # costmap_dev.yaml + STVL frustum clearing (official rgbd*_mark / rgbd*_clear pattern).
-# Each layer gets a clearing-only source on its own gate output; STVL uses only the
+# Each layer gets clearing-only sources on its own gate output; STVL uses only the
 # frame's stamp and sensor_frame pose (no points are buffered for clearing-only sources).
 # Gate outputs (not raw clouds): a frame dropped by the gate (stale/TF) clears nothing,
-# so clearing never runs ahead of marking, and D435's ~300k-point raw cloud is not
-# subscribed twice. Every gate frame is published, also when empty.
+# and D435's ~300k-point raw cloud is not subscribed twice. Every gate frame is
+# published, also when empty.
 #
 # A voxel inside a frustum is removed once
 #   voxel_decay - t - decay_acceleration * t^3 / 6 < 0,   t = time since last marked,
@@ -13,12 +13,19 @@
 # Frustum geometry (STVL noetic DepthCameraFrustum, optical frame, +Z forward): corner
 # rays are at range max_z, the near plane is at z = min_z*cos(v/2)*cos(h/2), and the
 # horizontal half-angle widens to atan(tan(h/2)/cos(v/2)) at the top/bottom edges.
-# min_z/max_z are chosen so every cleared voxel lies inside the gate's range band
-# (otherwise voxels the gate can no longer re-mark, e.g. obstacles closer than
-# min_range, would be erased). FOVs stay inside the published clouds' angular extent
-# (C2/UniK3D ±45 x ±35 deg, D435 color-aligned ±27 x ±21 deg, measured from bags).
+# Near side: min_z is chosen so every cleared voxel is at range >= the gate's min_range
+# (obstacles closer than min_range cannot be re-marked and must not be erased).
+# Far side (unik3d only, 2026-12-01): the frustums intentionally reach past the gate's
+# max_range 1.0 m. With max_z 1.0 the frustum was an axis slab z 0.51-0.73 m, while
+# stale voxels (e.g. a person's trail after the robot backed up) sit 0.9-1.34 m from
+# the camera, so nothing was cleared and every voxel lived the full 30 s. Trade-off:
+# obstacles still visible beyond 1.0 m are erased and re-marked once within 1.0 m.
+# t_clear 3.5 s: shorter makes real obstacles at the gate's 1.0 m edge flicker (tuned by
+# real-STVL bag replay on 12/01 bags, tools/stvl/replay).
+# FOVs stay inside the published clouds' angular extent (C2/UniK3D calibrated fisheye
+# ±54 deg at every elevation, -46/+42 deg vertical (up +); D435 color-aligned ±27 x ±21 deg,
+# measured from bags).
 # Check: tools/stvl/frustum_check.py H V MIN_Z MAX_Z GATE_MIN GATE_MAX [BAG TOPIC]
-
 local_costmap:
   global_frame: odom
   robot_base_frame: base_link
@@ -38,9 +45,8 @@ local_costmap:
     - {name: d435, type: "spatio_temporal_voxel_layer/SpatioTemporalVoxelLayer"}
     - {name: unik3d, type: "spatio_temporal_voxel_layer/SpatioTemporalVoxelLayer"}
     - {name: inflation, type: "costmap_2d::InflationLayer"}
-
   d435:
-    enabled: true
+    enabled: false
     voxel_decay: 8.0 # 0.8
     decay_model: 0
     voxel_size: 0.05
@@ -67,7 +73,6 @@ local_costmap:
       clear_after_reading: true
       # Height/range/downsampling were applied by the acquisition-time gate.
       filter: none
-
     cloud_clear:
       data_type: PointCloud2
       topic: /obstacles/d435/points
@@ -88,7 +93,7 @@ local_costmap:
       filter: none
   unik3d:
     enabled: true
-    voxel_decay: 8.0 # 0.4
+    voxel_decay: 30.0 # 0.4
     decay_model: 0
     voxel_size: 0.10 # 0.10
     track_unknown_space: false
@@ -100,33 +105,48 @@ local_costmap:
     publish_voxel_map: true
     transform_tolerance: 0.2 # 0.2
     mapping_mode: false
-    observation_sources: cloud cloud_clear
+    observation_sources: cloud cloud_clear cloud_clear_side
     cloud:
       data_type: PointCloud2
       topic: /obstacles/unik3d/points
       sensor_frame: c2_camera_optical_frame
-      obstacle_range: 3.0 # 6.0
+      obstacle_range: 3.0 # 6.0 (effective range is the gate's max_range 1.0)
       marking: true
       clearing: false
       expected_update_rate: 1.0 # 1.0
       observation_persistence: 0.0
       clear_after_reading: true
       filter: none
-
-    cloud_clear:
+    cloud_clear:                    # 縦に広い・奥まで（正面〜斜め）
       data_type: PointCloud2
       topic: /obstacles/unik3d/points
       sensor_frame: c2_camera_optical_frame
       marking: false
       clearing: true
       model_type: 0 # depth camera frustum
-      # 70 x 55 deg; range 0.52-0.98 m inside gate 0.5-1.0 m (axis z 0.51-0.73)
-      horizontal_fov_angle: 1.222
-      vertical_fov_angle: 0.96
-      min_z: 0.7
-      max_z: 1.0
-      # t_clear = 1.5 s with voxel_decay 8.0
-      decay_acceleration: 11.6
+      # 88 x 78 deg (|az| <= 51 at top/bottom); range 0.50-1.79 m, axis z 0.50-1.00
+      horizontal_fov_angle: 1.536   # 88 deg
+      vertical_fov_angle: 1.361     # 78 deg
+      min_z: 0.89                   # 光軸上の近い面 0.50 m = gate の min_range
+      max_z: 1.79                   # 光軸上 1.00 m（1.3 m と再生結果に差なし → 控えめな方）
+      decay_acceleration: 3.7       # voxel_decay 30 で 3.5 s（短いと gate 1.0 m 境目の実在物がちらつく）
+      expected_update_rate: 1.0
+      observation_persistence: 0.0
+      clear_after_reading: true
+      filter: none
+    cloud_clear_side:               # 横に広い・中段（斜め前 ±54 deg）
+      data_type: PointCloud2
+      topic: /obstacles/unik3d/points
+      sensor_frame: c2_camera_optical_frame
+      marking: false
+      clearing: true
+      model_type: 0 # depth camera frustum
+      # 104 x 40 deg (|az| <= 54 at top/bottom = cloud edge); range 0.50-1.88 m, axis z 0.50-1.10
+      horizontal_fov_angle: 1.815   # 104 deg
+      vertical_fov_angle: 0.698     # 40 deg
+      min_z: 0.86                   # 光軸上の近い面 0.50 m
+      max_z: 1.9                    # 光軸上 1.10 m
+      decay_acceleration: 3.7       # voxel_decay 30 で 3.5 s（短いと gate 1.0 m 境目の実在物がちらつく）
       expected_update_rate: 1.0
       observation_persistence: 0.0
       clear_after_reading: true

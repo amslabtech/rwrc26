@@ -159,10 +159,16 @@
   <!-- <param name="/gnm_path_adapter/waypoint_x_offset" value="0.62152" type="double"/> -->
   <param name="/gnm_path_adapter/waypoint_x_offset" value="0.0" type="double"/>
 
+  <!-- C2 raw 2880x1860: fx, fy, cx, cy; k1..k6; two tangential and four prism terms. -->
+  <rosparam param="unidepth_ros_adapter/camera_params">[
+    1331.4174311856461, 1352.3188202370065, 1457.027138696487, 920.7708216067429,
+    0.18308427206926625, 0.007396493118005348, 0.016937384394465328, -0.019264636858663364,
+    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+  </rosparam>
   <include file="$(find unidepth_ros)/launch/c2_unidepth.launch">
     <arg name="image_topic" value="$(arg image_topic)"/>
     <arg name="frame_id" value="c2_camera_optical_frame"/>
-    <arg name="camera_mode" value="auto"/>
+    <arg name="camera_mode" value="fisheye624"/>
     <arg name="max_input_width" value="$(arg max_input_width)"/>
     <arg name="cloud_stride" value="$(arg cloud_stride)"/>
     <arg name="server_host" value="$(arg server_host)"/>
