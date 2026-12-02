@@ -53,6 +53,11 @@ class NavigationLaunchTest(unittest.TestCase):
         self.assertEqual(params['/placenav_runner/subgoal_update'], 'arrival')
         self.assertIs(params['/placenav_runner/local_pose'], True)
         self.assertEqual(params['/placenav_runner/topomap_dir'], 'whill_odometry_tsukuba_3.5')
+        self.assertEqual(params['/placenav_runner/wp_model'], 'omnivla_edge')
+        self.assertEqual(params['/placenav_runner/pr_model'], 'cosplace')
+        self.assertIs(params['/placenav_runner/remote_navigation'], True)
+        self.assertEqual(params['/placenav_runner/remote_role'], 'waypoint')
+        self.assertIs(params['/placenav_runner/heading_align'], True)
         config, _ = self.load()
         self.assertEqual(sum(n.name == 'local_goal_visualizer' for n in config.nodes), 1)
         for launch in [LAUNCH, ROOT/'launch/navigation_debug.launch']:
@@ -61,12 +66,14 @@ class NavigationLaunchTest(unittest.TestCase):
             self.assertEqual(config.params['/placenav_runner/subgoal_update'].value, 'arrival')
             self.assertEqual(sum(n.name == 'local_goal_visualizer' for n in config.nodes), 1)
             config = load_config_default([(str(launch), ['local_pose:=false',
-                'subgoal_update:=nearest'])], 11311, verbose=False)
+                'subgoal_update:=nearest', 'heading_align:=false'])], 11311, verbose=False)
             self.assertIs(config.params['/placenav_runner/local_pose'].value, False)
             self.assertEqual(config.params['/placenav_runner/subgoal_update'].value, 'nearest')
             self.assertFalse(any(n.name == 'local_goal_visualizer' for n in config.nodes))
         self.assertEqual(defaults['reference_mode'], 'state_machine')
-        self.assertEqual(params['/placenav_teb_bridge/path_timeout'], float(defaults['path_timeout']))
+        # Remote navigation is the default, so TEB must stop when the Xavier or the LAN stops.
+        self.assertEqual(float(defaults['path_timeout']), 0.0)
+        self.assertEqual(params['/placenav_teb_bridge/path_timeout'], 1.0)
         self.assertEqual(params['/placenav_teb_bridge/TebLocalPlannerROS/shrink_horizon_backup'],
                          defaults['shrink_horizon_backup'] == 'true')
         self.assertEqual(params['/placenav_teb_bridge/comparison_profile'], 'current')
@@ -98,7 +105,8 @@ class NavigationLaunchTest(unittest.TestCase):
             for launch in [LAUNCH, ROOT/'launch/navigation_debug.launch']:
                 for override in [False, True]:
                     with self.subTest(launch=launch.name, override=override):
-                        options = ['placenav_config:='+str(path), 'subgoal_update:=nearest']
+                        options = ['placenav_config:='+str(path), 'subgoal_update:=nearest',
+                                   'heading_align:=false']
                         if override:
                             options += ['odom_noise:=0.15', 'pass_threshold:=0.6', 'local_pose_reset:=true',
                                         'goal_eval_yaw_tolerance:=0.2']
@@ -136,6 +144,8 @@ class NavigationLaunchTest(unittest.TestCase):
                 for enabled in [False, True]:
                     with self.subTest(launch=launch.name, mode=mode, enabled=enabled):
                         options = ['subgoal_update:='+mode, 'local_pose_reset:='+str(enabled).lower()]
+                        if not mode.startswith('arrival'):
+                            options.append('heading_align:=false')  # heading_align needs arrival
                         if mode == 'arrival_turn_bend':
                             options.extend(['turn_check_start_deg:=35', 'turn_required_ratio:=0.4'])
                         config = load_config_default([(str(launch), options)], 11311, verbose=False)
@@ -169,7 +179,7 @@ class NavigationLaunchTest(unittest.TestCase):
         prefix = '/placenav_runner/'
         for launch in [LAUNCH, ROOT/'launch/navigation_debug.launch']:
             with self.subTest(launch=launch.name, enabled=False):
-                config = load_config_default([(str(launch), [])], 11311, verbose=False)
+                config = load_config_default([(str(launch), ['heading_align:=false'])], 11311, verbose=False)
                 params = {k[len(prefix):]:p.value for k,p in config.params.items() if k.startswith(prefix)}
                 params['placenav_src'] = str(ROOT.parent)
                 self.assertNotIn('--heading-align', runner.navigation_command(params)[0])
@@ -194,6 +204,15 @@ class NavigationLaunchTest(unittest.TestCase):
                     dict(params, remote_navigation=True, remote_role='waypoint'), str(ROOT.parent))
                 with patch.object(sys, 'argv', ['navigate.py']+required+xavier[2:]):
                     self.assertEqual(parser.parse_args().nav_role, 'waypoint')
+        # The real-robot launch enables it by default with the tuned matcher size.
+        config = load_config_default([(str(LAUNCH), [])], 11311, verbose=False)
+        params = {k[len(prefix):]:p.value for k,p in config.params.items() if k.startswith(prefix)}
+        params['placenav_src'] = str(ROOT.parent)
+        command, _ = runner.navigation_command(params)
+        with patch.object(sys, 'argv', ['navigate.py']+required+command[2:]):
+            args = parser.parse_args()
+        self.assertIs(args.heading_align, True)
+        self.assertEqual((args.heading_align_resize, args.heading_align_max_keypoints), (1280, 2048))
 
     def test_frames_reach_gates_tf_batch_maps_teb_and_path_runner(self):
         config, params = self.load('global_frame:=test_odom', 'robot_base_frame:=test_base',
@@ -253,6 +272,9 @@ class NavigationLaunchTest(unittest.TestCase):
         self.assertIs(params['/placenav_runner/remote_navigation'], True)
         self.assertEqual(params['/placenav_teb_bridge/path_timeout'], 1.0)
         _, params = self.load()
+        self.assertIs(params['/placenav_runner/remote_navigation'], True)
+        self.assertEqual(params['/placenav_teb_bridge/path_timeout'], 1.0)
+        _, params = self.load('remote_navigation:=false')
         self.assertIs(params['/placenav_runner/remote_navigation'], False)
 
     def test_explicit_drive_switch(self):
