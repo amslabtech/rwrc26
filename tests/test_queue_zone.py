@@ -152,6 +152,18 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(c.step((10., 0., 0.), 0., 0.1, lanes(5.), 5.).reason, 'GAP_UNKNOWN')
         self.assertEqual(c.step((10., 0., 0.), 0., 0.1, None, None).reason, 'GAP_UNKNOWN')
 
+    def test_short_dropouts_do_not_block_resuming(self):
+        # 12/02 robot test: the gap was stale every few frames, which restarted the resume wait forever.
+        c = self.make()
+        self.assertEqual(c.step((10., 0., 0.), 0., 0.1, lanes(1.2), 0.).reason, 'GAP_STOP')
+        reasons = []
+        for k in range(1, 40):
+            age = 1.5 if k % 3 == 0 else 0.3      # every third tick too old
+            reasons.append(c.step((10., 0., 0.), k * 0.1, 0.1, lanes(2.2), age).reason)
+        self.assertIn('GAP_UNKNOWN', reasons)
+        self.assertIn('FOLLOW_SLOW', reasons)
+        self.assertLess(reasons.index('FOLLOW_SLOW'), 15)  # about resume_time after the gap opened
+
     def test_deactivate_hands_back(self):
         c = self.make()
         self.assertIsNotNone(c.step((10., 0., 0.), 0., 0.1, lanes(float('inf')), 0.))

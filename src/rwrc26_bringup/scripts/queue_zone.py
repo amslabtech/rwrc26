@@ -14,11 +14,17 @@ Parameters: config/queue_zone.yaml. See placenav/queue_zone.py for the method.
 """
 import json
 import math
+import os
 from pathlib import Path
 import sys
 import threading
 
-import numpy as np
+# Multi-threaded BLAS spins against the rest of the navigation on a loaded PC: one gap measurement
+# took 415 ms instead of 6 ms (12/02 robot test), so the gap went stale. Must be set before numpy.
+for _name in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS'):
+    os.environ.setdefault(_name, '1')
+
+import numpy as np  # noqa: E402
 import rospy
 import tf2_ros
 from geometry_msgs.msg import Twist
@@ -237,6 +243,7 @@ class QueueZoneNode:
                       still_s=round(c.still_for(now), 1), yielding=c.yielding,
                       gap=None if g is None else finite_or_none(g.gap),
                       gap_status=None if g is None else g.status,
+                      gap_age_s=None if self.gap_time is None or now is None else round(now - self.gap_time, 2),
                       depth_scale=None if g is None else finite_or_none(g.scale))
         self.status_pub.publish(String(data=json.dumps(status)))
 

@@ -154,6 +154,8 @@
   <arg name="queue_zone_config" default="$(find rwrc26_bringup)/config/queue_zone.yaml"/>
   <arg name="valid_queue_zone" value="$(eval {True: True}[not arg('queue_zone') or arg('uses_white_line_stop')])"/>
   <node if="$(arg queue_zone)" pkg="rwrc26_bringup" type="queue_zone.py" name="queue_zone" output="screen" required="true">
+    <env name="OPENBLAS_NUM_THREADS" value="1"/>
+    <env name="OMP_NUM_THREADS" value="1"/>
     <rosparam command="load" file="$(arg queue_zone_config)"/>
     <param name="placenav_src" value="$(arg placenav_src)"/>
     <param name="topomap_path" value="$(arg placenav_src)/topomaps/images/$(arg topomap_dir)"/>

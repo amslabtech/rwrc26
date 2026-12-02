@@ -173,7 +173,8 @@ class QueueConfig:
     resume_gap: float = 2.0          # m: move again after resume_time above it
     resume_time: float = 1.0         # s
     slow_gap: float = 2.5            # m: full speed above, slower below (keep <= GapConfig.max_range)
-    gap_timeout: float = 0.6         # s: an older gap counts as unknown (-> stop)
+    gap_timeout: float = 1.0         # s since the image: an older gap counts as unknown (-> stop).
+                                     # On the robot the cloud is ~0.3 s old on arrival (12/02).
     stuck_time: float = 75.          # s without forward motion before the normal navigation takes over
                                      # (the rules disqualify a robot still for 90 s)
     resume_after_nodes: int = 1      # subgoal advance after which the queue mode returns (0: not in this section)
@@ -273,7 +274,9 @@ class QueueZoneController:
     def gap_cap(self, gap, gap_age, now):
         cfg = self.config
         if gap is None or gap_age is None or gap_age > cfg.gap_timeout or math.isnan(gap):
-            self.gap_stopped, self.clear_since = True, None
+            # Stop, but keep the resume state: a short dropout must not restart resume_time,
+            # or intermittent dropouts keep the robot waiting forever (12/02 robot test).
+            self.last_v = 0.
             return 0., 'GAP_UNKNOWN'
         if gap <= cfg.stop_gap:
             self.gap_stopped, self.clear_since = True, None
