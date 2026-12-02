@@ -94,8 +94,10 @@ public:
     teb_local_plan_subscriber_ = nh_.subscribe(
       teb_local_plan_topic_, 1, &PlaceNavTebBridge::tebLocalPlanCallback, this);
     if (private_nh_.param("queue_enabled", false)) {
-      private_nh_.param("queue_stop_distance", queue_stop_, 0.30);
-      private_nh_.param("queue_slow_distance", queue_slow_, 1.0);
+      if (!private_nh_.getParam("queue_stop_distance", queue_stop_))
+        nh_.param("placenav_runner/white_line/queue_stop_distance", queue_stop_, 0.30);
+      if (!private_nh_.getParam("queue_slow_distance", queue_slow_))
+        nh_.param("placenav_runner/white_line/queue_slow_distance", queue_slow_, 1.0);
       if (!private_nh_.getParam("TebLocalPlannerROS/max_vel_x", queue_speed_))
         throw std::runtime_error("Queue tracking requires TebLocalPlannerROS/max_vel_x");
       private_nh_.param("TebLocalPlannerROS/max_vel_theta", queue_max_w_, 0.4);

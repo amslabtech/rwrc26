@@ -27,9 +27,11 @@ class RoadEdgeStop:
             raise ValueError("detection_timeout must be positive and finite")
         self.approach = rospy.get_param("~approach", False)
         self.once = rospy.get_param("~once_per_target", False)
-        map_name = rospy.get_param("~white_line_map", "")
-        routes = rospy.get_param("placenav_runner/white_line", {}) if map_name else {}
-        self.queue_sections = rospy.get_param("~queue_sections", routes.get(map_name, {}).get("queue_sections", []))
+        map_name = rospy.get_param("~white_line_map", None)
+        use_settings = rospy.get_param("~use_white_line_settings", map_name is not None)
+        config = rospy.get_param("placenav_runner/white_line", {}) if use_settings else {}
+        route = config if "queue_sections" in config or "stop_line_targets" in config else config.get(map_name, {})
+        self.queue_sections = rospy.get_param("~queue_sections", route.get("queue_sections", []) if map_name is not None else [])
         self.queue_target = None
         self.last_queue_command = float("-inf")
         if self.queue_sections:
@@ -63,10 +65,10 @@ class RoadEdgeStop:
             rospy.Subscriber("/road_edge/gate_status", String, self.observe_target, queue_size=1)
         else:
             rospy.Subscriber("/road_edge/detected", Bool, self.observe, queue_size=1)
-        release_mode = rospy.get_param("~release_mode", "joy")
+        release_mode = rospy.get_param("~release_mode", config.get("white_line_release_mode", "joy"))
         if release_mode == "joy":
             self.joy_pressed = False
-            self.start_button = rospy.get_param("~joy_start_button", 1)
+            self.start_button = rospy.get_param("~joy_start_button", config.get("road_edge_joy_start_button", 1))
             if type(self.start_button) is not int or self.start_button < 0:
                 raise ValueError("joy_start_button must be a nonnegative integer")
             rospy.Subscriber(rospy.get_param("~joy_topic", "/joy"), Joy, self.joy, queue_size=10)

@@ -2,18 +2,19 @@
   <!-- Robot drivers/TF and the GPU model server must already be running. -->
   <arg name="image_topic" default="/usb_cam/image_raw"/>
   <arg name="enable_white_line_stop" default="false"/>
-  <arg name="queue_slow_distance" default="1.0"/>
-  <arg name="queue_stop_distance" default="0.30"/>
-  <arg name="stop_line_node_radius" default="0"/>
-  <arg name="stop_line_near_row" default="0.82"/>
-  <arg name="stop_line_min_width" default="0.20"/>
+  <arg name="queue_slow_distance" default=""/>
+  <arg name="queue_stop_distance" default=""/>
+  <arg name="stop_line_node_radius" default=""/>
+  <arg name="stop_line_near_row" default=""/>
+  <arg name="stop_line_min_width" default=""/>
   <arg name="road_edge_stop" default="false"/>
   <arg name="road_edge" default="$(arg road_edge_stop)"/>
   <arg name="valid_road_edge_stop" value="$(eval {True: True}[not arg('road_edge_stop') or arg('road_edge')])"/>
   <arg name="road_edge_target_gate" default="true"/>
-  <arg name="road_edge_release_mode" default="joy"/>
+  <arg name="road_edge_release_mode" default=""/>
+  <arg name="white_line_release_mode" default="$(arg road_edge_release_mode)"/>
   <arg name="road_edge_joy_topic" default="/joy"/>
-  <arg name="road_edge_joy_start_button" default="1"/>
+  <arg name="road_edge_joy_start_button" default=""/>
   <arg name="once_per_target" default="false"/>
   <arg name="road_edge_config" default="$(find road_edge_detector)/config/c2.yaml" if="$(arg road_edge)"/>
   <include if="$(arg road_edge)" file="$(find road_edge_detector)/launch/road_edge_detector.launch">
@@ -27,7 +28,7 @@
   <arg name="cloud_stride" default="4"/>
   <arg name="placenav_src" default="/home/user/ws/src/PlaceNav/src"/>
   <arg name="topomap_dir" default="whill_odometry_tsukuba_3.5"/>
-  <arg name="white_line_map" value="$(eval arg('topomap_dir').rstrip('/').split('/')[-1])"/>
+  <arg name="white_line_map" default="$(eval arg('topomap_dir').rstrip('/').split('/')[-1])"/>
   <arg name="white_line_config" default=""/>
   <!-- Explicit node arguments can also be used without a map YAML. -->
   <arg name="stop_line_targets" default=""/>
@@ -117,28 +118,31 @@
       <rosparam if="$(eval arg('white_line_config') != '' and arg('queue_sections') == '' and arg('stop_line_targets') == '')" command="load" file="$(arg white_line_config)"/>
       <rosparam if="$(eval arg('queue_sections') != '')" param="queue_sections" subst_value="true">$(arg queue_sections)</rosparam>
       <rosparam if="$(eval arg('stop_line_targets') != '')" param="stop_line_targets" subst_value="true">$(arg stop_line_targets)</rosparam>
-      <param name="node_radius" value="$(arg stop_line_node_radius)"/>
-      <param name="near_row" value="$(arg stop_line_near_row)"/>
-      <param name="min_width" value="$(arg stop_line_min_width)"/>
+      <param if="$(eval arg('stop_line_node_radius') != '')" name="node_radius" type="int" value="$(arg stop_line_node_radius)"/>
+      <param if="$(eval arg('stop_line_near_row') != '')" name="near_row" type="double" value="$(arg stop_line_near_row)"/>
+      <param if="$(eval arg('stop_line_min_width') != '')" name="min_width" type="double" value="$(arg stop_line_min_width)"/>
       <remap from="~image" to="$(arg image_topic)/compressed"/>
     </node>
     <node pkg="rwrc26_bringup" type="road_edge_stop.py" name="stop_line_stop" clear_params="true" required="true">
       <param name="once_per_target" value="true"/>
+      <param name="use_white_line_settings" value="true"/>
       <param if="$(eval arg('white_line_config') == '' and arg('queue_sections') == '' and arg('stop_line_targets') == '')" name="white_line_map" value="$(arg white_line_map)" type="str"/>
       <rosparam if="$(eval arg('white_line_config') != '' and arg('queue_sections') == '' and arg('stop_line_targets') == '')" command="load" file="$(arg white_line_config)"/>
       <rosparam if="$(eval arg('queue_sections') != '')" param="queue_sections" subst_value="true">$(arg queue_sections)</rosparam>
-      <param name="release_mode" value="$(arg road_edge_release_mode)"/>
+      <param if="$(eval arg('white_line_release_mode') != '')" name="release_mode" type="str" value="$(arg white_line_release_mode)"/>
       <param name="joy_topic" value="$(arg road_edge_joy_topic)"/>
-      <param name="joy_start_button" value="$(arg road_edge_joy_start_button)"/>
+      <param if="$(eval arg('road_edge_joy_start_button') != '')" name="joy_start_button" type="int" value="$(arg road_edge_joy_start_button)"/>
       <remap from="/road_edge/gate_status" to="/stop_line/gate_status"/>
       <remap from="~output" to="$(arg edge_input_or_output)"/>
     </node>
   </group>
   <arg name="planner_cmd_vel_topic" value="$(arg interlock_output)"/>
+  <!-- The white-line stop node can also be started separately with rosrun. -->
+  <arg name="uses_white_line_stop" value="$(eval arg('planner_cmd_vel_topic') == '/stop_line_stop/input')"/>
   <node if="$(arg road_edge_stop)" pkg="rwrc26_bringup" type="road_edge_stop.py" name="road_edge_stop" required="true">
-    <param name="release_mode" type="str" value="$(arg road_edge_release_mode)"/>
+    <param name="release_mode" type="str" value="$(eval arg('road_edge_release_mode') if arg('road_edge_release_mode') != '' else 'joy')"/>
     <param name="joy_topic" type="str" value="$(arg road_edge_joy_topic)"/>
-    <param name="joy_start_button" type="int" value="$(arg road_edge_joy_start_button)"/>
+    <param name="joy_start_button" type="int" value="$(eval arg('road_edge_joy_start_button') if arg('road_edge_joy_start_button') != '' else 1)"/>
     <param name="once_per_target" type="bool" value="$(eval arg('once_per_target') and arg('road_edge_target_gate'))"/>
     <remap from="~output" to="$(arg cmd_vel_topic)"/>
   </node>
@@ -151,7 +155,7 @@
   <arg name="costmap_config" default="$(find source_costmaps)/config/costmap.yaml"/>
   <arg name="bridge_config" default="$(find placenav_teb_bridge)/config/bridge.yaml"/>
   <arg name="record" default="true"/>
-  <arg name="diagnostics" default="$(arg enable_white_line_stop)"/>
+  <arg name="diagnostics" default="$(arg uses_white_line_stop)"/>
   <arg name="bag_dir" default="/home/user/ws/src/PlaceNav/bag"/>
   <!-- rosbag record -o: bag_dir must exist; files are named <bag_prefix>_YYYY-MM-DD-HH-MM-SS.bag. -->
   <arg name="bag_prefix" default="navigation"/>
@@ -238,9 +242,9 @@
   <node pkg="placenav_teb_bridge" type="placenav_teb_bridge_node" name="placenav_teb_bridge"
         output="screen" required="true">
     <param name="cmd_vel_topic" value="$(arg planner_cmd_vel_topic)"/>
-    <param name="queue_slow_distance" type="double" value="$(arg queue_slow_distance)"/>
-    <param name="queue_stop_distance" type="double" value="$(arg queue_stop_distance)"/>
-    <param name="queue_enabled" value="$(arg enable_white_line_stop)"/>
+    <param name="queue_slow_distance" type="auto" value="$(arg queue_slow_distance)"/>
+    <param name="queue_stop_distance" type="auto" value="$(arg queue_stop_distance)"/>
+    <param name="queue_enabled" value="$(arg uses_white_line_stop)"/>
     <param name="diagnostics_enabled" value="$(arg diagnostics)"/>
     <param name="retain_safe_path" value="$(arg retain_safe_path)"/>
     <param name="reference_mode" value="$(arg reference_mode)"/>

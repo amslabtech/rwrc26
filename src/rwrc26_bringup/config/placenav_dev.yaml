@@ -44,10 +44,13 @@ transition_model_window_lower: -1 # legacy移動更新の範囲 [node]
 transition_model_window_upper: 2
 filter_delta: 10                 # 観測尤度の強さ。従来値を維持。
 
-# topomap_dir の地図名ごとに設定する。queue_sections の各組は [迂回をやめる開始ノード, 白線停止ノード]。
-# 区間の終点は自動で停止対象になる。白線停止のみの地点は stop_line_targets に追加する。
+# 各組は走行地図の [迂回をやめる開始ノード, 白線停止ノード]。
 white_line:
-  whill_short_route_adaptive_c2_tsukuba_2.0:
-    queue_sections: [[309, 310], [738, 741]]
-  whill_full_route_adaptive_c2_tsukuba_3.5:
-    stop_line_targets: [326, 770]
+  queue_sections: [[1, 1], [7, 8], [10, 11], [15, 16]]
+  near_row: 0.89
+  min_width: 0.13
+  queue_slow_distance: 1.0
+  queue_stop_distance: 0.30
+  stop_line_node_radius: 0
+  white_line_release_mode: joy
+  road_edge_joy_start_button: 1
