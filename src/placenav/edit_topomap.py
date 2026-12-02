@@ -9,9 +9,11 @@ Saving replaces <map_name> atomically and moves the previous version to
 <topomap_directory>/.edit_autosave/<map_name>.json and offered on the next start.
 """
 import argparse
+import faulthandler
 import math
 import os
 from pathlib import Path
+import signal
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -49,6 +51,8 @@ def parse_args(argv=None):
 
 def main(argv=None):
     args = parse_args(argv)
+    faulthandler.enable()
+    faulthandler.register(signal.SIGUSR1, all_threads=True)
     if not args.bag.is_file():
         raise SystemExit('bag not found: %s' % args.bag)
     if '/' in args.map_name or args.map_name.startswith('.'):
@@ -81,11 +85,17 @@ def main(argv=None):
         print('%s does not exist: press Generate in the window' % map_dir, file=sys.stderr)
     store = MapStore(map_dir, topo / '.backup', source.path, args.image_topic, args.odom_topic)
     autosave = Autosave(topo / '.edit_autosave' / ('%s.json' % args.map_name), source.path)
+    print('editor pid %d (if the window freezes: kill -USR1 %d prints where it hangs)'
+          % (os.getpid(), os.getpid()), file=sys.stderr, flush=True)
     try:
         EditorWindow(model, source, store, autosave, meta, params, args.odom_topic,
                      args.max_node_distance).run()
     finally:
         source.close()
+    print('[topomap editor] bye', file=sys.stderr, flush=True)
+    sys.stdout.flush()
+    # Everything is saved (or autosaved); skip the Qt/matplotlib teardown at interpreter exit.
+    os._exit(0)
 
 
 if __name__ == '__main__':

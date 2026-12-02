@@ -11,6 +11,7 @@ from dataclasses import replace
 from functools import lru_cache
 import json
 import math
+import sys
 import time
 
 import cv2
@@ -30,6 +31,16 @@ REFRESH_DELAY_MS = 30 # key auto-repeat within this time is drawn once
 FREE_KEYMAPS = ('keymap.save', 'keymap.quit', 'keymap.quit_all', 'keymap.back',
                 'keymap.forward', 'keymap.home', 'keymap.xscale', 'keymap.yscale',
                 'keymap.all_axes', 'keymap.fullscreen', 'keymap.grid', 'keymap.grid_minor')
+
+
+def log(message):
+    print('[topomap editor] %s' % message, file=sys.stderr, flush=True)
+
+
+def _raise_later(widget):
+    """Bring a modal dialog to the front once it is shown (it can open behind the window)."""
+    QtCore, _ = _qt()
+    QtCore.QTimer.singleShot(0, lambda: (widget.raise_(), widget.activateWindow()))
 
 
 def _qt():
@@ -55,6 +66,7 @@ class EditorWindow:
         self._span = None
         self._reduce = None
         self._refresh_pending = False
+        self.closing = False
         self._status = ('', 'black')
         for key in FREE_KEYMAPS:
             if key in plt.rcParams:
@@ -153,9 +165,14 @@ class EditorWindow:
 
         class CloseFilter(QtCore.QObject):
             def eventFilter(self, obj, event):  # noqa: N802 (Qt API)
-                if event.type() == QtCore.QEvent.Close and not editor.confirm_close():
+                if event.type() != QtCore.QEvent.Close or editor.closing:
+                    return False
+                if not editor.confirm_close():
+                    log('quit cancelled')
                     event.ignore()
                     return True
+                editor.closing = True  # no redraws from pending timers after this
+                log('closing the window')
                 return False
 
         self._close_filter = CloseFilter()
@@ -164,12 +181,18 @@ class EditorWindow:
     # ------------------------------------------------------------------ dialogs
     def ask(self, title, text):
         _, QtWidgets = _qt()
-        box = QtWidgets.QMessageBox
-        return box.question(self.window, title, text, box.Yes | box.No, box.No) == box.Yes
+        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Question, title, text,
+                                    QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No, self.window)
+        box.setDefaultButton(QtWidgets.QMessageBox.No)
+        _raise_later(box)
+        return box.exec_() == QtWidgets.QMessageBox.Yes
 
     def error(self, title, text):
         _, QtWidgets = _qt()
-        QtWidgets.QMessageBox.critical(self.window, title, text)
+        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Critical, title, text,
+                                    QtWidgets.QMessageBox.Ok, self.window)
+        _raise_later(box)
+        box.exec_()
 
     def confirm_close(self):
         if not self.model.dirty and self.pending_action == 'edit':
@@ -183,6 +206,8 @@ class EditorWindow:
         discard = box.addButton('Quit without saving', QtWidgets.QMessageBox.DestructiveRole)
         cancel = box.addButton('Cancel', QtWidgets.QMessageBox.RejectRole)
         box.setDefaultButton(cancel)
+        log('unsaved changes: asking Save / Quit without saving / Cancel')
+        _raise_later(box)
         box.exec_()
         if box.clickedButton() is save:
             return self.op_save()
@@ -263,7 +288,8 @@ class EditorWindow:
 
     def _deferred_refresh(self):
         self._refresh_pending = False
-        self.refresh()
+        if not self.closing:
+            self.refresh()
 
     def step(self, n):
         self.cursor = int(np.clip(self.cursor + n, 0, len(self.table) - 1))
@@ -324,8 +350,10 @@ class EditorWindow:
         self._edit(lambda: (self.model.redo(), self._clip_sel()), 'redo')
 
     def op_quit(self):
+        log('quit requested')
         if self.window is not None:
-            self.window.close()  # goes through confirm_close()
+            # Close after this matplotlib event handler has returned, never from inside it.
+            _qt()[0].QTimer.singleShot(0, self.window.close)  # goes through confirm_close()
         else:
             plt.close(self.fig)
 
@@ -528,6 +556,7 @@ class EditorWindow:
             self._span = None
         self._reduce = None
         self._refresh_pending = False
+        self.closing = False
         if sel is not None:  # where the selected node can be moved to
             lo = frames[sel - 1] + 1 if sel > 0 else 0
             hi = frames[sel + 1] if sel + 1 < len(m) else len(t)
@@ -543,11 +572,15 @@ class EditorWindow:
         self.t_cur.set_xdata([self.times[self.cursor]] * 2)
 
         get = lambda k: frames[k] if k is not None and 0 <= k < len(m) else None  # noqa: E731
+        def node_title(label, k):
+            if k is None or not 0 <= k < len(m):
+                return '%s -' % label
+            return '%s %d  t=%.1f s' % (label, k, self.times[frames[k]])
         self._show('prev', get(None if sel is None else sel - 1),
-                   'previous node %s' % ('-' if sel is None or sel == 0 else sel - 1), 'tab:green')
+                   node_title('previous node', None if sel is None else sel - 1), 'tab:green')
         self._show('next', get(None if sel is None else sel + 1),
-                   'next node %s' % ('-' if sel is None or sel + 1 >= len(m) else sel + 1), 'tab:purple')
-        self._show('sel', get(sel), 'selected node %s' % ('-' if sel is None else sel), 'red')
+                   node_title('next node', None if sel is None else sel + 1), 'tab:purple')
+        self._show('sel', get(sel), node_title('selected node', sel), 'red')
         on_node = self.cursor in frames
         self._show('cur', self.cursor, 'cursor frame %d  t=%.1f s%s' % (
             self.cursor, self.times[self.cursor], '  (= node %d)' % frames.index(self.cursor)
@@ -581,3 +614,4 @@ class EditorWindow:
             self.refresh()
         self.offer_restore()
         plt.show()
+        log('window closed')
