@@ -5,6 +5,8 @@
   <arg name="queue_slow_distance" default=""/>
   <arg name="queue_stop_distance" default=""/>
   <arg name="stop_line_node_radius" default=""/>
+  <arg name="stop_line_node_before" default=""/>
+  <arg name="stop_line_node_after" default=""/>
   <arg name="stop_line_near_row" default=""/>
   <arg name="stop_line_min_width" default=""/>
   <arg name="road_edge_stop" default="false"/>
@@ -119,12 +121,16 @@
       <rosparam if="$(eval arg('queue_sections') != '')" param="queue_sections" subst_value="true">$(arg queue_sections)</rosparam>
       <rosparam if="$(eval arg('stop_line_targets') != '')" param="stop_line_targets" subst_value="true">$(arg stop_line_targets)</rosparam>
       <param if="$(eval arg('stop_line_node_radius') != '')" name="node_radius" type="int" value="$(arg stop_line_node_radius)"/>
+      <param if="$(eval arg('stop_line_node_before') != '')" name="node_before" type="int" value="$(arg stop_line_node_before)"/>
+      <param if="$(eval arg('stop_line_node_after') != '')" name="node_after" type="int" value="$(arg stop_line_node_after)"/>
       <param if="$(eval arg('stop_line_near_row') != '')" name="near_row" type="double" value="$(arg stop_line_near_row)"/>
       <param if="$(eval arg('stop_line_min_width') != '')" name="min_width" type="double" value="$(arg stop_line_min_width)"/>
       <remap from="~image" to="$(arg image_topic)/compressed"/>
     </node>
     <node pkg="rwrc26_bringup" type="road_edge_stop.py" name="stop_line_stop" clear_params="true" required="true">
       <param name="once_per_target" value="true"/>
+      <param if="$(eval arg('stop_line_node_radius') != '')" name="node_radius" type="int" value="$(arg stop_line_node_radius)"/>
+      <param if="$(eval arg('stop_line_node_after') != '')" name="node_after" type="int" value="$(arg stop_line_node_after)"/>
       <param name="use_white_line_settings" value="true"/>
       <param if="$(eval arg('white_line_config') == '' and arg('queue_sections') == '' and arg('stop_line_targets') == '')" name="white_line_map" value="$(arg white_line_map)" type="str"/>
       <rosparam if="$(eval arg('white_line_config') != '' and arg('queue_sections') == '' and arg('stop_line_targets') == '')" command="load" file="$(arg white_line_config)"/>

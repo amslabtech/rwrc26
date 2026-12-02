@@ -68,6 +68,10 @@ class Detector:
         self.width = rospy.get_param("~min_width", route.get("min_width", 0.20))
         if type(self.radius) is not int or self.radius < 0 or not 0.58 <= self.near < 1 or not 0 < self.width <= 1:
             raise ValueError("Invalid stop-line search window or image thresholds")
+        self.before = rospy.get_param("~node_before", config.get("stop_line_node_before", self.radius))
+        self.after = rospy.get_param("~node_after", config.get("stop_line_node_after", self.radius))
+        if any(type(v) is not int or v < 0 for v in (self.before, self.after)):
+            raise ValueError("Stop-line node margins must be nonnegative integers")
         self.location = None
         self.last_stamp = self.row = self.target = None
         self.count = 0
@@ -87,8 +91,9 @@ class Detector:
             return  # Interlock times out when observations are unavailable.
         if self.last_stamp is not None and stamp <= self.last_stamp:
             return
-        nearest = min(self.targets, key=lambda n: abs(n - loc[1]))
-        target = nearest if abs(nearest - loc[1]) <= self.radius else None
+        node = loc[1]
+        eligible = (target for target in self.targets if target - self.before <= node <= target + self.after)
+        target = min(eligible, key=lambda target: abs(target - node), default=None)
         row = None
         if target is not None:
             if not msg.data:

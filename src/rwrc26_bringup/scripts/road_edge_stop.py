@@ -8,7 +8,7 @@ import time
 import rospy
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
-from sensor_msgs.msg import Joy, PointCloud2
+from sensor_msgs.msg import Joy
 from std_msgs.msg import Bool, String
 from std_srvs.srv import Trigger, TriggerResponse
 
@@ -32,6 +32,10 @@ class RoadEdgeStop:
         config = rospy.get_param("placenav_runner/white_line", {}) if use_settings else {}
         route = config if "queue_sections" in config or "stop_line_targets" in config else config.get(map_name, {})
         self.queue_sections = rospy.get_param("~queue_sections", route.get("queue_sections", []) if map_name is not None else [])
+        radius = rospy.get_param("~node_radius", config.get("stop_line_node_radius", 0))
+        self.node_after = rospy.get_param("~node_after", config.get("stop_line_node_after", radius))
+        if type(self.node_after) is not int or self.node_after < 0:
+            raise ValueError("Stop-line node_after must be a nonnegative integer")
         self.queue_target = None
         self.last_queue_command = float("-inf")
         if self.queue_sections:
@@ -55,8 +59,6 @@ class RoadEdgeStop:
         if self.queue_sections:
             self.queue_mode = rospy.Publisher("~queue_active", Bool, queue_size=1, latch=True)
             self.queue_mode.publish(False)
-            self.cloud_stamp = float("-inf")
-            rospy.Subscriber("/obstacles/d435/points", PointCloud2, self.queue_cloud, queue_size=1)
             rospy.Subscriber("/placenav_teb_bridge/queue_cmd_vel", Twist, self.queue_command, queue_size=1)
         rospy.Subscriber("~input", Twist, self.command, queue_size=1)
         if self.approach:
@@ -119,7 +121,7 @@ class RoadEdgeStop:
                             self.last_queue_command = float("-inf")
                             self.queue_mode.publish(True)
                             break
-                elif node > self.queue_target and not self.held:
+                elif node > self.queue_target + self.node_after and not self.held:
                     self.held_target = self.queue_target
                     self.held = True
                     self.output.publish(Twist())
@@ -202,15 +204,11 @@ class RoadEdgeStop:
                 self.held = True
                 self.output.publish(Twist())
 
-    def queue_cloud(self, msg):
-        with self.lock:
-            self.cloud_stamp = msg.header.stamp.to_sec()
-
     def queue_command(self, msg):
         with self.lock:
             if self.queue_target is not None:
                 self.last_queue_command = time.monotonic()
-                ready = self.fresh() and self.recent(self.cloud_stamp) and not self.held
+                ready = self.fresh() and not self.held
                 self.output.publish(msg if ready else Twist())
 
     def command(self, msg):

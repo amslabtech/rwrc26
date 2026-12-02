@@ -4,7 +4,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import MagicMock, patch
 
-from sensor_msgs.msg import Joy
+from sensor_msgs.msg import Joy, PointCloud2
 from std_msgs.msg import Bool, String
 from geometry_msgs.msg import Twist
 
@@ -37,7 +37,8 @@ class RoadEdgeStopTest(unittest.TestCase):
         self.ros.get_param.side_effect = lambda name, default: config.get(name, default)
         self.ros.Publisher.side_effect = lambda *args, **kwargs: MagicMock()
         self.node = stop.RoadEdgeStop()
-        self.ros.Time.now.return_value.to_sec.return_value = 100.
+        self.assertNotIn(PointCloud2, [call.args[1] for call in self.ros.Subscriber.call_args_list])
+
         def status(node, target=None, detected=False):
             self.node.observe_target(String(data=json.dumps(
                 dict(node=node, target=target, detected=detected))))
@@ -48,10 +49,10 @@ class RoadEdgeStopTest(unittest.TestCase):
             self.node.queue_mode.publish.assert_called_with(True)
             self.node.command(self.move)
             self.assertEqual(self.node.output.publish.call_args.args[0].linear.x, 0.)
-            self.node.cloud_stamp = 90.
+            self.node.last_observation = float("-inf")
             self.node.queue_command(self.move)
             self.assertEqual(self.node.output.publish.call_args.args[0].linear.x, 0.)
-            self.node.cloud_stamp = 100.
+            status(start)
             self.node.queue_command(self.move)
             self.assertEqual(self.node.output.publish.call_args.args[0].linear.x, .2)
             status(end, end, True)

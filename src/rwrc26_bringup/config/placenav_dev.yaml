@@ -51,6 +51,7 @@ white_line:
   min_width: 0.13
   queue_slow_distance: 1.0
   queue_stop_distance: 0.30
-  stop_line_node_radius: 0
+  stop_line_node_before: 0
+  stop_line_node_after: 1
   white_line_release_mode: joy
   road_edge_joy_start_button: 1
