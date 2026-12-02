@@ -259,6 +259,39 @@ class NavigationLaunchTest(unittest.TestCase):
         config, _ = self.load('record:=false')
         self.assertFalse(any(n.name == 'session_recorder' for n in config.nodes))
 
+    def test_queue_zone_replaces_the_bridge_queue_tracking(self):
+        tuning = yaml.safe_load((ROOT/'config/queue_zone.yaml').read_text())
+        config, params = self.load('topomap_dir:=some_map')  # white-line stop on by default
+        node, = [n for n in config.nodes if n.name == 'queue_zone']
+        remaps = [list(r) for r in node.remap_args]
+        self.assertIn(['~output', '/placenav_teb_bridge/queue_cmd_vel'], remaps)
+        self.assertIn(['~yield', '/stop_line_stop/queue_yield'], remaps)
+        self.assertIs(params['/placenav_teb_bridge/queue_enabled'], False)
+        for key in ('stop_gap', 'resume_gap', 'stuck_time', 'resume_after_nodes'):
+            self.assertEqual(params['/queue_zone/'+key], tuning[key])
+        self.assertEqual(params['/queue_zone/gap/max_range'], tuning['gap']['max_range'])
+        self.assertTrue(params['/queue_zone/topomap_path'].endswith('/topomaps/images/some_map'))
+        recorder, = [n for n in config.nodes if n.name == 'session_recorder']
+        for topic in ('/queue_zone/status', '/stop_line_stop/queue_active', '/stop_line_stop/queue_yield'):
+            self.assertIn(topic, recorder.args.split())
+        config, params = self.load('queue_zone:=false')
+        self.assertFalse(any(n.name == 'queue_zone' for n in config.nodes))
+        self.assertIs(params['/placenav_teb_bridge/queue_enabled'], True)
+        config, params = self.load('enable_white_line_stop:=false')
+        self.assertFalse(any(n.name == 'queue_zone' for n in config.nodes))
+        with self.assertRaises(Exception):
+            self.load('enable_white_line_stop:=false', 'queue_zone:=true')
+
+    def test_queue_zone_config_matches_the_code_defaults(self):
+        import sys
+        sys.path.insert(0, str(ROOT.parent))
+        from placenav import queue_zone as qz
+        tuning = yaml.safe_load((ROOT/'config/queue_zone.yaml').read_text())
+        for config, section in ((qz.QueueConfig(), tuning), (qz.GapConfig(), tuning['gap'])):
+            for key, value in vars(config).items():
+                self.assertIn(key, section)
+                self.assertEqual(section[key], value, key)
+
     def test_invalid_reference_controls_fail_before_nodes_start(self):
         for argument in ('reference_mode:=typo', 'path_timeout:=-1', 'path_timeout:=nan', 'path_timeout:=inf'):
             with self.subTest(argument=argument), self.assertRaises(Exception):

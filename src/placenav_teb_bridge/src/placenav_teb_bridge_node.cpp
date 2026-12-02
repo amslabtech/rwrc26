@@ -93,6 +93,20 @@ public:
     stop_subscriber_ = nh_.subscribe(stop_topic, 1, &PlaceNavTebBridge::stopCallback, this);
     teb_local_plan_subscriber_ = nh_.subscribe(
       teb_local_plan_topic_, 1, &PlaceNavTebBridge::tebLocalPlanCallback, this);
+    if (private_nh_.param("queue_enabled", false)) {
+      if (!private_nh_.getParam("queue_stop_distance", queue_stop_))
+        nh_.param("placenav_runner/white_line/queue_stop_distance", queue_stop_, 0.30);
+      if (!private_nh_.getParam("queue_slow_distance", queue_slow_))
+        nh_.param("placenav_runner/white_line/queue_slow_distance", queue_slow_, 1.0);
+      if (!private_nh_.getParam("TebLocalPlannerROS/max_vel_x", queue_speed_))
+        throw std::runtime_error("Queue tracking requires TebLocalPlannerROS/max_vel_x");
+      private_nh_.param("TebLocalPlannerROS/max_vel_theta", queue_max_w_, 0.4);
+      if (!(0. < queue_stop_ && queue_stop_ < queue_slow_ && std::isfinite(queue_slow_) &&
+            queue_speed_ > 0. && std::isfinite(queue_speed_) && std::isfinite(queue_max_w_) && queue_max_w_ > 0.))
+        throw std::runtime_error("Invalid queue tracking limits");
+      queue_pub_ = private_nh_.advertise<geometry_msgs::Twist>("queue_cmd_vel", 1);
+      queue_sub_ = nh_.subscribe("/stop_line_stop/queue_active", 1, &PlaceNavTebBridge::queueMode, this);
+    }
     control_timer_ = nh_.createTimer(
       ros::Duration(1.0 / controller_frequency_),
       &PlaceNavTebBridge::controlCallback,
@@ -148,6 +162,7 @@ private:
     latest_path_wall_ = ros::WallTime::now();
     has_latest_placenav_path_ = true;
 
+    if (queue_active_) return;
     if (retain_safe_path_ && (reference_mode_ != "avoidance_commit" || state_ != NavigationState::NORMAL)) return;
 
     // Keep receiving the newest PlaceNav path during avoidance, but do not let
@@ -728,6 +743,39 @@ private:
     cmd_vel_publisher_.publish(command);publishDiagnostics(reason,teb_outcome,retention_status_,command);
   }
 
+  void queueMode(const std_msgs::Bool::ConstPtr& msg)
+  {
+    std::lock_guard<std::mutex> lock(planner_mutex_);
+    if (queue_active_ == msg->data) return;
+    queue_active_ = msg->data;
+    if (!navigation_stopped_) invalidatePlan("QUEUE_MODE_CHANGED");
+    queue_pub_.publish(geometry_msgs::Twist());
+  }
+
+  geometry_msgs::Twist queueCommand()
+  {
+    geometry_msgs::PoseStamped pose;
+    if (!has_latest_placenav_path_ || (ros::WallTime::now()-latest_path_wall_).toSec() > 1.0 ||
+        latest_placenav_path_.header.frame_id != costmap_ros_->getGlobalFrameID() ||
+        !costmap_ros_->isCurrent() || !costmap_ros_->getRobotPose(pose))
+      return geometry_msgs::Twist();
+    const placenav_teb_bridge::PathPose robot{pose.pose.position.x, pose.pose.position.y,
+                                              tf2::getYaw(pose.pose.orientation)};
+    placenav_teb_bridge::RetainedPath reference;
+    if (!reference.assign(latest_placenav_path_) || reference.gear < 0 ||
+        !reference.advance(robot, retention_max_deviation_)) return geometry_msgs::Twist();
+    auto command = reference.command(robot, retention_lookahead_, queue_speed_, queue_max_w_, .12);
+    const auto footprint = costmap_ros_->getRobotFootprint();
+    auto* map = costmap_ros_->getCostmap();
+    std::unique_lock<costmap_2d::Costmap2D::mutex_t> lock(*map->getMutex());
+    return placenav_teb_bridge::limitQueueCommand(*map, footprint, robot, command, queue_stop_, queue_slow_);
+  }
+
+  bool queue_active_{false};
+  double queue_stop_{}, queue_slow_{}, queue_speed_{}, queue_max_w_{};
+  ros::Subscriber queue_sub_;
+  ros::Publisher queue_pub_;
+
   void controlCallback(const ros::TimerEvent&)
   {
     std::lock_guard<std::mutex> lock(planner_mutex_);
@@ -739,6 +787,12 @@ private:
     }
     geometry_msgs::Twist command;
     if (pathExpired()) invalidatePlan("INPUT_TIMEOUT");
+    if (queue_active_) {
+      command = queueCommand();
+      queue_pub_.publish(command);
+      publishDiagnostics("QUEUE_REFERENCE_TRACKING", -1, "", command);
+      return;
+    }
     bool blocked=false;
     if (reference_mode_ == "avoidance_commit") {
       if (state_ == NavigationState::NORMAL) {
@@ -807,6 +861,7 @@ private:
 
   void publishStop()
   {
+    if (queue_pub_) queue_pub_.publish(geometry_msgs::Twist());
     if (cmd_vel_publisher_)
     {
       cmd_vel_publisher_.publish(geometry_msgs::Twist());

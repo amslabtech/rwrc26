@@ -2,9 +2,9 @@ import importlib.util
 import json
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
-from sensor_msgs.msg import Joy
+from sensor_msgs.msg import Joy, PointCloud2
 from std_msgs.msg import Bool, String
 from geometry_msgs.msg import Twist
 
@@ -31,6 +31,77 @@ class RoadEdgeStopTest(unittest.TestCase):
     def output_speed(self):
         self.node.command(self.move)
         return self.node.output.publish.call_args[0][0].linear.x
+
+    def test_queue_control_until_white_line_release(self):
+        config = {"~once_per_target": True, "~queue_sections": [[309,310],[738,741]]}
+        self.ros.get_param.side_effect = lambda name, default: config.get(name, default)
+        self.ros.Publisher.side_effect = lambda *args, **kwargs: MagicMock()
+        self.node = stop.RoadEdgeStop()
+        self.assertNotIn(PointCloud2, [call.args[1] for call in self.ros.Subscriber.call_args_list])
+
+        def status(node, target=None, detected=False):
+            self.node.observe_target(String(data=json.dumps(
+                dict(node=node, target=target, detected=detected))))
+        status(308)
+        self.assertEqual(self.output_speed(), .2)
+        for start, end in config["~queue_sections"]:
+            status(start)
+            self.node.queue_mode.publish.assert_called_with(True)
+            self.node.command(self.move)
+            self.assertEqual(self.node.output.publish.call_args.args[0].linear.x, 0.)
+            self.node.last_observation = float("-inf")
+            self.node.queue_command(self.move)
+            self.assertEqual(self.node.output.publish.call_args.args[0].linear.x, 0.)
+            status(start)
+            self.node.queue_command(self.move)
+            self.assertEqual(self.node.output.publish.call_args.args[0].linear.x, .2)
+            status(end, end, True)
+            self.node.queue_command(self.move)
+            self.assertEqual(self.node.output.publish.call_args.args[0].linear.x, 0.)
+            self.assertTrue(self.node.reset(None).success)
+            self.node.queue_mode.publish.assert_called_with(False)
+            status(end, end, True)
+            self.assertIsNone(self.node.queue_target)
+            self.assertEqual(self.output_speed(), .2)
+
+    def test_queue_yield_passes_the_planner_command(self):
+        config = {"~once_per_target": True, "~queue_sections": [[309, 310]]}
+        self.ros.get_param.side_effect = lambda name, default: config.get(name, default)
+        self.ros.Publisher.side_effect = lambda *args, **kwargs: MagicMock()
+        self.node = stop.RoadEdgeStop()
+        turn = Twist()
+        turn.linear.x = .1
+
+        def status(node, target=None, detected=False):
+            self.node.observe_target(String(data=json.dumps(dict(node=node, target=target, detected=detected))))
+
+        def sent():
+            return self.node.output.publish.call_args.args[0].linear.x
+        status(309)
+        self.node.queue_command(turn)
+        self.assertEqual(sent(), .1)
+        self.node.command(self.move)                 # TEB's command is ignored in the queue section
+        self.assertEqual(sent(), .1)
+        self.node.queue_yield_changed(Bool(data=True))  # queue_zone: stuck too long
+        self.node.command(self.move)
+        self.assertEqual(sent(), .2)
+        self.node.queue_command(turn)                # queue commands are ignored while yielding
+        self.assertEqual(sent(), .2)
+        self.node.last_queue_command = float("-inf")  # no queue command is not stale while yielding
+        self.assertFalse(self.node.queue_target is not None and not self.node.queue_yield)
+        self.node.queue_yield_changed(Bool(data=False))
+        self.node.command(self.move)
+        self.assertEqual(sent(), .2)                 # unchanged: TEB ignored again
+        self.node.queue_command(turn)
+        self.assertEqual(sent(), .1)
+        status(310, 310, True)                       # white line: stopped and released by the operator
+        self.node.queue_yield_changed(Bool(data=True))
+        self.node.command(self.move)
+        self.assertEqual(sent(), 0.)                 # yielding never overrides the white-line hold
+        self.assertTrue(self.node.reset(None).success)
+        self.assertFalse(self.node.queue_yield)
+        self.node.queue_yield_changed(Bool(data=True))  # outside a section the flag is ignored
+        self.assertFalse(self.node.queue_yield)
 
     def test_release_applies_only_to_target_that_stopped(self):
         self.observe(1, True)
@@ -143,6 +214,30 @@ class ApproachTest(unittest.TestCase):
         cmd.linear.x, cmd.angular.z = speed, angular
         self.node.command(cmd)
         return self.node.output.publish.call_args[0][0]
+
+    def test_white_line_advances_on_queue_commands_until_odometry_limit(self):
+        params = {"~white_line_advance_distance": .5, "~once_per_target": True,
+                  "~queue_sections": [[7, 8]], "~node_after": 1}
+        self.ros.get_param.side_effect = lambda key, default: params.get(key, default)
+        self.node = stop.RoadEdgeStop()
+        self.odom(4.85, 0.)
+        self.observe(stamp=4.9, node=9, target=8, detected=False)
+        self.observe(stamp=4.91, node=8, target=8, measured=False)
+        self.assertEqual(self.node.active_target, 8)
+        move = Twist()
+        move.linear.x = .2
+        self.node.queue_command(move)
+        self.assertAlmostEqual(self.node.output.publish.call_args.args[0].linear.x, .05)
+        self.node.queue_command(Twist())
+        self.assertEqual(self.node.output.publish.call_args.args[0], Twist())
+        self.odom(4.95, .49)
+        self.observe(stamp=4.97, node=10, target=None, detected=False)
+        self.assertFalse(self.node.held)
+        self.odom(5., .5)
+        self.assertTrue(self.node.held)
+        self.assertEqual(self.node.held_target, 8)
+        self.assertTrue(self.node.reset(None).success)
+        self.assertIsNone(self.node.queue_target)
 
     def test_limited_command_and_planner_stop(self):
         self.observe()

@@ -10,6 +10,7 @@ catkin_package()
 
 catkin_install_python(PROGRAMS
   scripts/road_edge_detector_node.py
+  scripts/c2_stop_line.py
   scripts/evaluate_bag.py
   scripts/check_setup.py
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}

@@ -43,3 +43,17 @@ nomad_seed: 0                    # NoMaD推論の再現用seed
 transition_model_window_lower: -1 # legacy移動更新の範囲 [node]
 transition_model_window_upper: 2
 filter_delta: 10                 # 観測尤度の強さ。従来値を維持。
+
+# 各組は走行地図の [迂回をやめる開始ノード, 白線停止ノード]。
+white_line:
+  queue_sections: [[0, 1], [2, 3]]
+  white_line_advance_distance: 1.00  # 検知後の走行距離 [m]
+  white_line_advance_speed: 0.20     # 検知後の速度上限 [m/s]
+  near_row: 0.89
+  min_width: 0.13
+  queue_slow_distance: 1.0
+  queue_stop_distance: 0.30
+  stop_line_node_before: 0
+  stop_line_node_after: 1
+  white_line_release_mode: joy
+  road_edge_joy_start_button: 1

@@ -52,4 +52,23 @@ TEST(Retained, ReverseClosedLoopTracking) {
  for(int i=0;i<200;++i){ASSERT_TRUE(p.advance(robot,.15));auto c=p.command(robot,.3,.1,.4,.12);robot.x+=c.linear.x*.1;}
  EXPECT_LT(std::abs(robot.x+1),.13);
 }
+TEST(Queue, TracksSlowsStopsAndResumesWithoutChangingCurvature) {
+  costmap_2d::Costmap2D map(120,120,.05,-3,-3,0);
+  geometry_msgs::Twist reference;
+  reference.linear.x = .15;
+  reference.angular.z = .015;
+  auto command = [&]() { return limitQueueCommand(map, foot(), {0,0,0}, reference, .30, 1.0); };
+  obstacle(map, .9, .75);
+  EXPECT_DOUBLE_EQ(command().linear.x, .15);
+  obstacle(map, 1.50, .05);
+  auto slow = command();
+  EXPECT_GT(slow.linear.x, 0.);
+  EXPECT_LT(slow.linear.x, .15);
+  EXPECT_NEAR(slow.angular.z/slow.linear.x, .1, 1e-9);
+  obstacle(map, 1.05, .05);
+  EXPECT_DOUBLE_EQ(command().linear.x, 0.);
+  EXPECT_DOUBLE_EQ(command().angular.z, 0.);
+  map.resetMap(0,0,120,120);
+  EXPECT_DOUBLE_EQ(command().linear.x, .15);
+}
 int main(int argc,char** argv){testing::InitGoogleTest(&argc,argv);return RUN_ALL_TESTS();}
