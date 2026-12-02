@@ -46,6 +46,7 @@ filter_delta: 10                 # 観測尤度の強さ。従来値を維持。
 
 # 各組は走行地図の [迂回をやめる開始ノード, 白線停止ノード]。
 white_line:
+  max_saturation: 80
   queue_sections: [[0, 1], [2, 3]]
   white_line_advance_distance: 1.00  # 検知後の走行距離 [m]
   white_line_advance_speed: 0.20     # 検知後の速度上限 [m/s]
