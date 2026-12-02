@@ -176,6 +176,30 @@ class ApproachTest(unittest.TestCase):
         self.node.command(cmd)
         return self.node.output.publish.call_args[0][0]
 
+    def test_white_line_advances_on_queue_commands_until_odometry_limit(self):
+        params = {"~white_line_advance_distance": .5, "~once_per_target": True,
+                  "~queue_sections": [[7, 8]], "~node_after": 1}
+        self.ros.get_param.side_effect = lambda key, default: params.get(key, default)
+        self.node = stop.RoadEdgeStop()
+        self.odom(4.85, 0.)
+        self.observe(stamp=4.9, node=9, target=8, detected=False)
+        self.observe(stamp=4.91, node=8, target=8, measured=False)
+        self.assertEqual(self.node.active_target, 8)
+        move = Twist()
+        move.linear.x = .2
+        self.node.queue_command(move)
+        self.assertAlmostEqual(self.node.output.publish.call_args.args[0].linear.x, .05)
+        self.node.queue_command(Twist())
+        self.assertEqual(self.node.output.publish.call_args.args[0], Twist())
+        self.odom(4.95, .49)
+        self.observe(stamp=4.97, node=10, target=None, detected=False)
+        self.assertFalse(self.node.held)
+        self.odom(5., .5)
+        self.assertTrue(self.node.held)
+        self.assertEqual(self.node.held_target, 8)
+        self.assertTrue(self.node.reset(None).success)
+        self.assertIsNone(self.node.queue_target)
+
     def test_limited_command_and_planner_stop(self):
         self.observe()
         self.assertFalse(self.node.held)

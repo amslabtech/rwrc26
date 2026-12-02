@@ -131,6 +131,7 @@
       <param name="once_per_target" value="true"/>
       <param if="$(eval arg('stop_line_node_radius') != '')" name="node_radius" type="int" value="$(arg stop_line_node_radius)"/>
       <param if="$(eval arg('stop_line_node_after') != '')" name="node_after" type="int" value="$(arg stop_line_node_after)"/>
+      <remap from="/odom" to="$(arg odom_topic)"/>
       <param name="use_white_line_settings" value="true"/>
       <param if="$(eval arg('white_line_config') == '' and arg('queue_sections') == '' and arg('stop_line_targets') == '')" name="white_line_map" value="$(arg white_line_map)" type="str"/>
       <rosparam if="$(eval arg('white_line_config') != '' and arg('queue_sections') == '' and arg('stop_line_targets') == '')" command="load" file="$(arg white_line_config)"/>

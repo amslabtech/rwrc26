@@ -46,9 +46,16 @@ class RoadEdgeStop:
                     raise ValueError("queue_sections must be ordered, disjoint and contain valid node numbers")
                 previous_end = end
         self.active_target = None
+        advance = float(rospy.get_param("~white_line_advance_distance", config.get("white_line_advance_distance", 0.0)))
+        if not math.isfinite(advance) or advance < 0:
+            raise ValueError("white_line_advance_distance must be nonnegative and finite")
+        self.white_line_advance = advance > 0
+        self.approach = self.approach or self.white_line_advance
         if self.approach:
             self.speed = float(rospy.get_param("~approach_speed", 0.05))
-            self.distance_limit = float(rospy.get_param("~approach_distance", 1.0))
+            if self.white_line_advance:
+                self.speed = float(rospy.get_param("~white_line_advance_speed", config.get("white_line_advance_speed", 0.05)))
+            self.distance_limit = advance if self.white_line_advance else float(rospy.get_param("~approach_distance", 1.0))
             if not all(math.isfinite(x) and x > 0 for x in (self.speed, self.distance_limit)):
                 raise ValueError("Invalid approach speed or distance")
             self.odom_stamp = self.image_stamp = float("-inf")
@@ -62,7 +69,7 @@ class RoadEdgeStop:
             rospy.Subscriber("/placenav_teb_bridge/queue_cmd_vel", Twist, self.queue_command, queue_size=1)
         rospy.Subscriber("~input", Twist, self.command, queue_size=1)
         if self.approach:
-            rospy.Subscriber("~odom", Odometry, self.odometry, queue_size=1)
+            rospy.Subscriber("/odom" if self.white_line_advance else "~odom", Odometry, self.odometry, queue_size=1)
         if self.once or self.approach:
             rospy.Subscriber("/road_edge/gate_status", String, self.observe_target, queue_size=1)
         else:
@@ -121,12 +128,15 @@ class RoadEdgeStop:
                             self.last_queue_command = float("-inf")
                             self.queue_mode.publish(True)
                             break
-                elif node > self.queue_target + self.node_after and not self.held:
+                elif node > self.queue_target + self.node_after and not self.held and self.active_target is None:
                     self.held_target = self.queue_target
                     self.held = True
                     self.output.publish(Twist())
                     rospy.logwarn("Passed stop-line node %s without confirmation; holding", self.queue_target)
-                self.record_detection(detected, target)
+                if self.white_line_advance:
+                    self.update_approach(status, detected, target)
+                else:
+                    self.record_detection(detected, target)
             return
         if self.approach:
             with self.lock:
@@ -186,11 +196,13 @@ class RoadEdgeStop:
             self.latch("invalid or stale image")
             return
         self.image_stamp = stamp
-        if starting and status.get("measured") is not True:
+        if starting and not self.white_line_advance and status.get("measured") is not True:
             self.latch("no measured edge at approach start")
         elif self.position is None or not self.recent(self.odom_stamp) or now-self.odom_recv > self.timeout:
             self.latch("odometry unavailable")
         elif starting:
+            if self.white_line_advance:
+                rospy.loginfo("White line %s confirmed; advancing up to %.2f m", target, self.distance_limit)
             self.output.publish(Twist())  # Cancel the previous unrestricted command immediately.
 
     def record_detection(self, detected, target):
@@ -208,27 +220,29 @@ class RoadEdgeStop:
         with self.lock:
             if self.queue_target is not None:
                 self.last_queue_command = time.monotonic()
-                ready = self.fresh() and not self.held
-                self.output.publish(msg if ready else Twist())
+                self.forward_command(msg)
 
     def command(self, msg):
         with self.lock:
             if self.queue_target is not None:
                 return
-            self.last_command = time.monotonic()
-            if self.active_target is not None:
-                if (not self.fresh() or not self.recent(self.image_stamp) or not self.recent(self.odom_stamp)
-                        or time.monotonic() - self.odom_recv > self.timeout):
-                    self.latch("stale approach input")
-                    return
-                limited = Twist()
-                if math.isfinite(msg.linear.x) and math.isfinite(msg.angular.z) and msg.linear.x > 0:
-                    scale = min(1., self.speed / msg.linear.x)
-                    limited.linear.x = msg.linear.x * scale
-                    limited.angular.z = msg.angular.z * scale
-                self.output.publish(limited)
-            else:
-                self.output.publish(msg if self.fresh() and not self.held else Twist())
+            self.forward_command(msg)
+
+    def forward_command(self, msg):
+        self.last_command = time.monotonic()
+        if self.active_target is not None:
+            if (not self.fresh() or not self.recent(self.image_stamp) or not self.recent(self.odom_stamp)
+                    or time.monotonic() - self.odom_recv > self.timeout):
+                self.latch("stale approach input")
+                return
+            limited = Twist()
+            if math.isfinite(msg.linear.x) and math.isfinite(msg.angular.z) and msg.linear.x > 0:
+                scale = min(1., self.speed / msg.linear.x)
+                limited.linear.x = msg.linear.x * scale
+                limited.angular.z = msg.angular.z * scale
+            self.output.publish(limited)
+        else:
+            self.output.publish(msg if self.fresh() and not self.held else Twist())
 
     def reset(self, _request):
         with self.lock:
