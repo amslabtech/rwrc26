@@ -21,8 +21,8 @@
   <arg name="cloud_stride" default="4"/>
   <arg name="placenav_src" default="/home/user/ws/src/PlaceNav/src"/>
   <arg name="topomap_dir" default="whill_odometry_tsukuba_3.5"/>
-  <arg name="wp_model" default="nomad"/>
-  <arg name="pr_model" default="salad"/>
+  <arg name="wp_model" default="omnivla_edge"/>
+  <arg name="pr_model" default="cosplace"/>
   <arg name="subgoal_mode" default="place_recognition"/>
   <arg name="filter_mode" default="bayesian"/>
   <arg name="motion_model" default="odometry"/>
@@ -48,12 +48,12 @@
   <arg name="turn_required_ratio" default=""/>
   <!-- Experimental: advance a subgoal only after the camera faces the node heading; rotates in place
        when |dpsi| > start (SuperPoint+LightGlue; needs requirements-heading-align.txt and an arrival subgoal_update). -->
-  <arg name="heading_align" default="false"/>
+  <arg name="heading_align" default="true"/>
   <arg name="heading_align_start_deg" default=""/>
   <arg name="heading_align_done_deg" default=""/>
   <arg name="heading_align_approach_distance" default=""/>
-  <arg name="heading_align_resize" default=""/>
-  <arg name="heading_align_max_keypoints" default=""/>
+  <arg name="heading_align_resize" default="1280"/>
+  <arg name="heading_align_max_keypoints" default="2048"/>
   <arg name="final_goal_tolerance" default=""/>
   <arg name="goal_eval_position_tolerance" default=""/>
   <!-- Legacy command-line angle override is still in radians. YAML uses degrees. -->
@@ -76,17 +76,17 @@
   <arg name="navigation_required" default="true"/>
   <!-- true: navigate.py runs on the Xavier (docker/xavier/navigate_xavier.sh); here only the
        path adapter. Requires path_timeout > 0 so TEB stops when the Xavier or the LAN stops. -->
-  <arg name="remote_navigation" default="false"/>
+  <arg name="remote_navigation" default="true"/>
   <!-- With remote_navigation: what runs on the Xavier. all: navigate.py (as above).
        waypoint: only the waypoint model; VPR, filter, local pose and heading correction run
        here with the path adapter and the GUI. Waypoints stop when the latest subgoal command
        is subgoal_command_timeout seconds from the Xavier's camera frame. -->
-  <arg name="remote_role" default="all"/>
+  <arg name="remote_role" default="waypoint"/>
   <arg name="subgoal_command_timeout" default="0.6"/>
   <!-- Match bridge.launch defaults; explicit args override bridge_config. -->
   <arg name="reference_mode" default="latest"/>
   <arg name="retain_safe_path" default="false"/>
-  <arg name="path_timeout" default="0.0"/>
+  <arg name="path_timeout" default="1.0"/>
   <arg name="shrink_horizon_backup" default="true"/>
   <arg name="global_frame" default="odom"/>
   <arg name="robot_base_frame" default="base_link"/>
@@ -153,7 +153,7 @@
     /placenav_teb_bridge/retained_safe_path
     /placenav_teb_bridge/diagnostics"/>
   <arg name="debug_costmaps" default="false"/>
-  <arg name="rviz" default="true"/>
+  <arg name="rviz" default="false"/>
   <arg name="use_sim_time" default="false"/>
   <param name="use_sim_time" value="$(arg use_sim_time)" type="bool"/>
   <!-- <param name="/gnm_path_adapter/waypoint_x_offset" value="0.62152" type="double"/> -->
