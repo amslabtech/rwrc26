@@ -224,7 +224,9 @@
     /queue_zone/status
     /queue_zone/gap
     /stop_line_stop/queue_active
-    /stop_line_stop/queue_yield"/>
+    /stop_line_stop/queue_yield
+    /stop_line/gate_status
+    /road_edge/gate_status"/>
   <arg name="debug_costmaps" default="false"/>
   <arg name="rviz" default="false"/>
   <arg name="use_sim_time" default="false"/>
