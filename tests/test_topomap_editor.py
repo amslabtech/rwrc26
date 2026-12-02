@@ -13,8 +13,8 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from placenav.topomap_editor.frames import OdomCollector, build_frame_table  # noqa: E402
 from placenav.topomap_editor.model import EditError, MapModel, SamplingParams, adaptive_sample  # noqa: E402
-from placenav.topomap_editor.storage import (Autosave, MapMismatch, MapStore, load_map,  # noqa: E402
-                                             new_map_meta, remap_rules)
+from placenav.topomap_editor.storage import (Autosave, MapMismatch, MapStore, SaveCancelled,  # noqa: E402
+                                             load_map, new_map_meta, remap_rules)
 from placenav.topomap_odometry import OdomSample, relative_pose  # noqa: E402
 
 S = 1_000_000_000
@@ -38,8 +38,12 @@ class FakeSource:
     def __init__(self, table):
         self.table, self.reads = table, []
 
-    def read_image(self, frame):
+    def load(self, frame):
         self.reads.append(frame)
+        return frame
+
+    @staticmethod
+    def decode(frame, reduce=1):
         img = np.zeros((8, 8, 3), np.uint8)
         img[:] = frame % 256
         return img
@@ -159,7 +163,7 @@ class StorageTest(unittest.TestCase):
         model = MapModel(self.table)
         model.generate(self.params)
         meta = new_map_meta(self.params, '/odom', '/usb_cam/image_raw', self.table)
-        self.store.save(model, self.source.read_image, meta, self.params, 'generate')
+        self.store.save(model, self.source, meta, self.params, 'generate')
         return model
 
     def reload(self):
@@ -190,7 +194,7 @@ class StorageTest(unittest.TestCase):
         self.source.reads.clear()
         model.add(5)
         model.undo()  # back to unchanged, but force a save of the same nodes
-        self.store.save(model, self.source.read_image, meta, self.params, 'edit')
+        self.store.save(model, self.source, meta, self.params, 'edit')
         self.assertEqual(self.source.reads, [])  # images reused, not re-encoded
         after = {p.name: p.read_bytes() for p in self.map_dir.iterdir() if p.name != 'edit_log.json'}
         self.assertEqual(before, after)
@@ -209,7 +213,7 @@ class StorageTest(unittest.TestCase):
         k = model.add((model.frames[1] + model.frames[2]) // 2)
         model.move(0, old_first + 1)
         self.source.reads.clear()
-        backup, notes = self.store.save(model, self.source.read_image, meta, self.params, 'edit')
+        backup, notes = self.store.save(model, self.source, meta, self.params, 'edit')
         self.assertEqual(sorted(self.source.reads), sorted([model.frames[0], model.frames[k]]))
         self.assertTrue((backup / '0.jpg').is_file())
         self.assertFalse((self.map_dir / 'global-feats-salad.h5').exists())
@@ -225,6 +229,26 @@ class StorageTest(unittest.TestCase):
         self.assertEqual(log['saves'][1]['old_to_new_id']['1'], 0)
         model2, _ = self.reload()  # saved map loads back against the same bag
         self.assertEqual(model2.frames, model.frames)
+
+    def test_progress_and_cancel(self):
+        self.generate()
+        model, meta = self.reload()
+        for f in range(3, 40, 4):
+            if f not in model.frames:
+                model.add(f)
+        new = sum(1 for uid, _ in model.nodes if uid not in model.disk)
+        before = sorted(p.name for p in self.map_dir.iterdir())
+        calls = []
+        with self.assertRaises(SaveCancelled):
+            self.store.save(model, self.source, meta, self.params, 'edit',
+                            lambda d, t: calls.append((d, t)) or d < 3)
+        self.assertEqual(sorted(p.name for p in self.map_dir.iterdir()), before)  # untouched
+        self.assertEqual(list(self.root.glob('.route.saving')), [])
+        calls.clear()
+        self.store.save(model, self.source, meta, self.params, 'edit', lambda d, t: calls.append((d, t)))
+        self.assertEqual(calls[0], (0, new))
+        self.assertEqual(calls[-1], (new, new))
+        self.assertEqual(len(list(self.map_dir.glob('*.jpg'))), len(model))
 
     def test_mismatched_bag_rejected(self):
         self.generate()

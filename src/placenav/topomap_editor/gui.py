@@ -11,6 +11,7 @@ from dataclasses import replace
 from functools import lru_cache
 import json
 import math
+import time
 
 import cv2
 import matplotlib.pyplot as plt
@@ -19,11 +20,12 @@ from matplotlib.widgets import Button, TextBox
 import numpy as np
 
 from .model import EditError
-from .storage import NODE_FILE, new_map_meta
+from .storage import NODE_FILE, SaveCancelled, new_map_meta
 
 HEADING_LEN = 1.0     # m, node heading ticks on the map
 LABEL_LIMIT = 80      # node ids are drawn when at most this many nodes are in view
 DISPLAY_WIDTH = 480   # px, images are scaled down for display only
+REFRESH_DELAY_MS = 30 # key auto-repeat within this time is drawn once
 
 FREE_KEYMAPS = ('keymap.save', 'keymap.quit', 'keymap.quit_all', 'keymap.back',
                 'keymap.forward', 'keymap.home', 'keymap.xscale', 'keymap.yscale',
@@ -51,6 +53,8 @@ class EditorWindow:
         self._image = lru_cache(maxsize=128)(self._load_image)
         self._labels = []
         self._span = None
+        self._reduce = None
+        self._refresh_pending = False
         self._status = ('', 'black')
         for key in FREE_KEYMAPS:
             if key in plt.rcParams:
@@ -247,16 +251,30 @@ class EditorWindow:
     def set_status(self, text, color='black'):
         self._status = (text, color)
 
+    def request_refresh(self):
+        """Coalesce bursts (key auto-repeat) into one redraw."""
+        if self.window is None:
+            self.refresh()
+            return
+        if not self._refresh_pending:
+            self._refresh_pending = True
+            QtCore, _ = _qt()
+            QtCore.QTimer.singleShot(REFRESH_DELAY_MS, self._deferred_refresh)
+
+    def _deferred_refresh(self):
+        self._refresh_pending = False
+        self.refresh()
+
     def step(self, n):
         self.cursor = int(np.clip(self.cursor + n, 0, len(self.table) - 1))
-        self.refresh()
+        self.request_refresh()
 
     def select(self, k):
         if not len(self.model):
             return
         self.sel = int(np.clip(k, 0, len(self.model) - 1))
         self.cursor = self.model.frames[self.sel]
-        self.refresh()
+        self.request_refresh()
 
     def select_rel(self, n):
         if self.sel is not None:
@@ -338,6 +356,10 @@ class EditorWindow:
                                               params.min_distance)):
             return
         self.params = params
+        dialog = self._progress_dialog('Generating %s' % self.store.map_dir.name)
+        if dialog is not None:
+            dialog.setLabelText('selecting nodes from %d frames ...' % len(self.table))
+            _qt()[1].QApplication.processEvents()
         self.model.generate(params)
         if self.meta is None:
             self.meta = new_map_meta(params, self.odom_topic, self.source.recorded_image_topic(),
@@ -345,9 +367,24 @@ class EditorWindow:
         self.pending_action = 'generate'
         self.sel = 0 if len(self.model) else None
         self.cursor = self.model.frames[0] if len(self.model) else 0
-        self.op_save()
+        self.op_save(dialog)
 
-    def op_save(self):
+    def _progress_dialog(self, title):
+        if self.window is None:
+            return None
+        QtCore, QtWidgets = _qt()
+        dialog = QtWidgets.QProgressDialog(title, 'Cancel', 0, 0, self.window)
+        dialog.setWindowTitle(title)
+        dialog.setWindowModality(QtCore.Qt.WindowModal)
+        dialog.setMinimumDuration(0)
+        dialog.setAutoClose(False)
+        dialog.setAutoReset(False)
+        dialog.setMinimumWidth(420)
+        dialog.show()
+        QtWidgets.QApplication.processEvents()
+        return dialog
+
+    def op_save(self, dialog=None):
         if not self.model.dirty and self.pending_action == 'edit':
             self.set_status('no changes to save')
             self.refresh()
@@ -361,18 +398,43 @@ class EditorWindow:
                     len(warnings), '\n'.join(w for _, w in warnings[:12]),
                     '\n...' if len(warnings) > 12 else '')):
             return False
+        if dialog is None:
+            dialog = self._progress_dialog('Saving %s' % self.store.map_dir.name)
+        start = time.monotonic()
+
+        def progress(done, total):
+            if dialog is None:
+                return True
+            dialog.setMaximum(max(total, 1))
+            dialog.setValue(done)
+            dialog.setLabelText('%s: writing %d new image(s) from the bag\n%d / %d   (%.0f s)' % (
+                self.store.map_dir.name, total, done, total, time.monotonic() - start))
+            _qt()[1].QApplication.processEvents()
+            return not dialog.wasCanceled()
+
         try:
-            backup, notes = self.store.save(self.model, self.source.read_image, self.meta,
-                                            self.params, self.pending_action)
+            backup, notes = self.store.save(self.model, self.source, self.meta, self.params,
+                                            self.pending_action, progress)
+        except SaveCancelled:
+            self.set_status('save cancelled: nothing was written, edits are kept', 'red')
+            self.refresh()
+            return False
         except Exception as e:  # noqa: BLE001  keep the window and the edits alive
+            if dialog is not None:
+                dialog.close()
+                dialog = None
             self.error('Save failed', '%s: %s' % (type(e).__name__, e))
             return False
+        finally:
+            if dialog is not None:
+                dialog.close()
         data = json.loads((self.store.map_dir / NODE_FILE).read_text(encoding='utf-8'))
         self.model.mark_saved(data['nodes'])
         self.meta = {k: v for k, v in data.items()}
         self.autosave.clear()
         action, self.pending_action = self.pending_action, 'edit'
-        msg = '%s: saved %d nodes to %s' % (action, len(self.model), self.store.map_dir)
+        msg = '%s: saved %d nodes to %s (%.0f s)' % (action, len(self.model), self.store.map_dir,
+                                                     time.monotonic() - start)
         if backup is not None:
             msg += '\nprevious version -> %s' % backup.name
         if warnings:
@@ -385,7 +447,11 @@ class EditorWindow:
 
     # ------------------------------------------------------------------ drawing
     def _load_image(self, frame):
-        img = self.source.read_image(frame)
+        msg = self.source.load(frame)
+        if self._reduce is None:  # largest JPEG reduction that stays >= DISPLAY_WIDTH
+            w = self.source.decode(msg).shape[1]
+            self._reduce = max(r for r in (1, 2, 4, 8) if w // r >= DISPLAY_WIDTH or r == 1)
+        img = self.source.decode(msg, self._reduce)
         h, w = img.shape[:2]
         if w > DISPLAY_WIDTH:
             img = cv2.resize(img, (DISPLAY_WIDTH, int(round(h * DISPLAY_WIDTH / w))),
@@ -460,6 +526,8 @@ class EditorWindow:
         if self._span is not None:
             self._span.remove()
             self._span = None
+        self._reduce = None
+        self._refresh_pending = False
         if sel is not None:  # where the selected node can be moved to
             lo = frames[sel - 1] + 1 if sel > 0 else 0
             hi = frames[sel + 1] if sel + 1 < len(m) else len(t)

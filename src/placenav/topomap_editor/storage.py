@@ -1,4 +1,5 @@
 """Load/save topomap directories, backups, semantic_rules.yaml remapping and autosave."""
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime
 import json
 import math
@@ -16,6 +17,7 @@ NODE_FILE = 'node_odometry.json'
 TRAJ_FILE = 'traj_data.pkl'
 LOG_FILE = 'edit_log.json'
 RULES_FILE = 'semantic_rules.yaml'
+WORKERS = 4  # JPEG decode/encode threads
 
 
 class MapMismatch(ValueError):
@@ -88,6 +90,15 @@ def remap_rules(text, positions):
     return yaml.safe_dump(data, sort_keys=False, default_flow_style=None, allow_unicode=True), notes
 
 
+class SaveCancelled(Exception):
+    pass
+
+
+def _encode(source, msg, path):
+    if not cv2.imwrite(str(path), source.decode(msg)):
+        raise OSError('could not write %s' % path.name)
+
+
 def _link_or_copy(src, dst):
     try:
         os.link(src, dst)  # unchanged images share storage with the backup
@@ -101,11 +112,13 @@ class MapStore:
         self.backup_root = Path(backup_root)
         self.bag_path, self.image_topic, self.odom_topic = str(bag_path), image_topic, odom_topic
 
-    def save(self, model, source_image, meta, params, action):
+    def save(self, model, source, meta, params, action, progress=None):
         """Write the model to map_dir atomically; the previous version goes to backup_root.
 
-        source_image(frame) -> BGR image for frames that have no image on disk yet.
-        meta: top-level json of the map (nodes/edges are replaced). Returns (backup dir, notes).
+        source: .load(frame) -> message (I/O, this thread), .decode(message) -> BGR image (thread
+        safe); used for frames that have no image on disk yet. meta: top-level json of the map
+        (nodes/edges are replaced). progress(done, total) -> False cancels (SaveCancelled).
+        Returns (backup dir, notes).
         """
         if len(model) < 2:
             raise ValueError('a map needs at least 2 nodes')
@@ -115,7 +128,7 @@ class MapStore:
             shutil.rmtree(tmp)
         tmp.mkdir(parents=True)
         try:
-            notes = self._write(tmp, model, source_image, meta, params, action)
+            notes = self._write(tmp, model, source, meta, params, action, progress)
         except BaseException:
             shutil.rmtree(tmp, ignore_errors=True)
             raise
@@ -132,16 +145,18 @@ class MapStore:
         tmp.rename(self.map_dir)
         return backup, notes
 
-    def _write(self, out, model, source_image, meta, params, action):
+    def _write(self, out, model, source, meta, params, action, progress):
         poses = model.poses()
         records = model.node_records()
+        todo = []
         for k, (uid, f) in enumerate(model.nodes):
             disk = model.disk.get(uid)
             old = self.map_dir / ('%d.jpg' % disk[0]) if disk is not None and disk[1] == f else None
             if old is not None and old.is_file():
                 _link_or_copy(old, out / ('%d.jpg' % k))
-            elif not cv2.imwrite(str(out / ('%d.jpg' % k)), source_image(f)):
-                raise OSError('could not write %d.jpg' % k)
+            else:
+                todo.append((k, f))
+        self._write_images(out, todo, source, progress)
         data = dict(meta)
         if action == 'generate':
             data['sampling'] = params.as_json()
@@ -173,6 +188,36 @@ class MapStore:
             'stamps': [stamp_ns(r['stamp']) for r in records], 'notes': notes})
         (out / LOG_FILE).write_text(json.dumps(log, indent=1) + '\n', encoding='utf-8')
         return notes
+
+
+    @staticmethod
+    def _write_images(out, todo, source, progress, workers=WORKERS):
+        """Read sequentially from the bag, decode + encode JPEG in worker threads (cv2 releases
+        the GIL); at most 2*workers images are in memory."""
+        total, done = len(todo), 0
+        if progress is not None and progress(0, total) is False:
+            raise SaveCancelled()
+        pending = set()
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            try:
+                for k, f in todo:
+                    while len(pending) >= 2 * workers:
+                        finished, pending = wait(pending, return_when=FIRST_COMPLETED)
+                        for fut in finished:
+                            fut.result()
+                        done += len(finished)
+                        if progress is not None and progress(done, total) is False:
+                            raise SaveCancelled()
+                    pending.add(pool.submit(_encode, source, source.load(f), out / ('%d.jpg' % k)))
+                for fut in pending:
+                    fut.result()
+                    done += 1
+                    if progress is not None:
+                        progress(done, total)
+            except BaseException:
+                for fut in pending:
+                    fut.cancel()
+                raise
 
 
 class Autosave:

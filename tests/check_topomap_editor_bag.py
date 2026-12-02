@@ -62,7 +62,15 @@ def main():
     model.load(frames, records)
     store = MapStore(work_map, a.work / 'maps' / '.backup', a.bag, '/usb_cam/image_raw/compressed', '/odom')
     reads = []
-    backup, _ = store.save(model, lambda f: reads.append(f) or src.read_image(f), meta, params, 'edit')
+
+    class Counting:
+        decode = staticmethod(src.decode)
+
+        @staticmethod
+        def load(f):
+            reads.append(f)
+            return src.load(f)
+    backup, _ = store.save(model, Counting, meta, params, 'edit')
     names = sorted(x.name for x in a.reference.iterdir() if x.suffix in ('.jpg', '.json', '.pkl'))
     match, mismatch, errors = filecmp.cmpfiles(a.reference, work_map, names, shallow=False)
     print('unchanged save: %d identical, differ %s, missing %s, bag reads %d'
