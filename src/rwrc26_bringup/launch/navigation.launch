@@ -1,7 +1,7 @@
 <launch>
   <!-- Robot drivers/TF and the GPU model server must already be running. -->
   <arg name="image_topic" default="/usb_cam/image_raw"/>
-  <arg name="enable_white_line_stop" default="true"/>
+  <arg name="enable_white_line_stop" default="false"/>
   <arg name="queue_slow_distance" default=""/>
   <arg name="queue_stop_distance" default=""/>
   <arg name="stop_line_node_radius" default=""/>
@@ -9,7 +9,7 @@
   <arg name="stop_line_node_after" default=""/>
   <arg name="stop_line_near_row" default=""/>
   <arg name="stop_line_min_width" default=""/>
-  <arg name="road_edge_stop" default="false"/>
+  <arg name="road_edge_stop" default="true"/>
   <arg name="road_edge" default="$(arg road_edge_stop)"/>
   <arg name="valid_road_edge_stop" value="$(eval {True: True}[not arg('road_edge_stop') or arg('road_edge')])"/>
   <arg name="road_edge_target_gate" default="true"/>
