@@ -33,8 +33,7 @@ class RoadEdgeStopTest(unittest.TestCase):
         return self.node.output.publish.call_args[0][0].linear.x
 
     def test_queue_control_until_white_line_release(self):
-        config = {"~once_per_target": True, "~queue_sections": [[309,310],[738,741]],
-                  "~line_targets": [310,741]}
+        config = {"~once_per_target": True, "~queue_sections": [[309,310],[738,741]]}
         self.ros.get_param.side_effect = lambda name, default: config.get(name, default)
         self.ros.Publisher.side_effect = lambda *args, **kwargs: MagicMock()
         self.node = stop.RoadEdgeStop()

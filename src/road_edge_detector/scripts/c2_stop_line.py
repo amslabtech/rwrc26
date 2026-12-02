@@ -52,9 +52,15 @@ def stripe_row(image, near, min_width):
 
 class Detector:
     def __init__(self):
-        self.targets = rospy.get_param("~targets", [])
+        map_name = rospy.get_param("~white_line_map", "")
+        routes = rospy.get_param("placenav_runner/white_line", {}) if map_name else {}
+        route = routes.get(map_name, {})
+        standalone = rospy.get_param("~stop_line_targets", rospy.get_param("~targets", route.get("stop_line_targets", [])))
+        sections = rospy.get_param("~queue_sections", route.get("queue_sections", []))
+        self.targets = standalone + [end for start, end in sections]
         if not self.targets or any(type(n) is not int or n < 0 for n in self.targets):
-            raise ValueError("Set targets to a list of stop-line node numbers from the active map")
+            raise ValueError(f"Configure queue_sections or stop_line_targets for map {map_name!r}")
+        self.targets = list(dict.fromkeys(self.targets))
         self.radius = rospy.get_param("~node_radius", 0)
         self.near = rospy.get_param("~near_row", 0.82)
         self.width = rospy.get_param("~min_width", 0.20)

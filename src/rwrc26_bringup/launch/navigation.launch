@@ -27,8 +27,11 @@
   <arg name="cloud_stride" default="4"/>
   <arg name="placenav_src" default="/home/user/ws/src/PlaceNav/src"/>
   <arg name="topomap_dir" default="whill_odometry_tsukuba_3.5"/>
-  <arg name="stop_line_targets" default="$(eval '[310, 741]' if arg('topomap_dir').rstrip('/').split('/')[-1] == 'whill_short_route_adaptive_c2_tsukuba_2.0' else '[]')"/>
-  <arg name="queue_sections" default="$(eval '[[309,310],[738,741]]' if arg('topomap_dir').rstrip('/').split('/')[-1] == 'whill_short_route_adaptive_c2_tsukuba_2.0' and arg('stop_line_targets').replace(' ', '') == '[310,741]' else '[]')"/>
+  <arg name="white_line_map" value="$(eval arg('topomap_dir').rstrip('/').split('/')[-1])"/>
+  <arg name="white_line_config" default=""/>
+  <!-- Explicit node arguments can also be used without a map YAML. -->
+  <arg name="stop_line_targets" default=""/>
+  <arg name="queue_sections" default=""/>
   <arg name="wp_model" default="omnivla_edge"/>
   <arg name="pr_model" default="cosplace"/>
   <arg name="subgoal_mode" default="place_recognition"/>
@@ -109,17 +112,21 @@
   <arg name="edge_input_or_output" value="$(eval '/road_edge_stop/input' if arg('road_edge_stop') else arg('cmd_vel_topic'))"/>
   <arg name="interlock_output" value="$(eval '/stop_line_stop/input' if arg('enable_white_line_stop') else arg('edge_input_or_output'))"/>
   <group if="$(arg enable_white_line_stop)">
-    <node pkg="road_edge_detector" type="c2_stop_line.py" name="c2_stop_line" required="true">
-      <rosparam param="targets" subst_value="true">$(arg stop_line_targets)</rosparam>
+    <node pkg="road_edge_detector" type="c2_stop_line.py" name="c2_stop_line" clear_params="true" required="true">
+      <param if="$(eval arg('white_line_config') == '' and arg('queue_sections') == '' and arg('stop_line_targets') == '')" name="white_line_map" value="$(arg white_line_map)" type="str"/>
+      <rosparam if="$(eval arg('white_line_config') != '' and arg('queue_sections') == '' and arg('stop_line_targets') == '')" command="load" file="$(arg white_line_config)"/>
+      <rosparam if="$(eval arg('queue_sections') != '')" param="queue_sections" subst_value="true">$(arg queue_sections)</rosparam>
+      <rosparam if="$(eval arg('stop_line_targets') != '')" param="stop_line_targets" subst_value="true">$(arg stop_line_targets)</rosparam>
       <param name="node_radius" value="$(arg stop_line_node_radius)"/>
       <param name="near_row" value="$(arg stop_line_near_row)"/>
       <param name="min_width" value="$(arg stop_line_min_width)"/>
       <remap from="~image" to="$(arg image_topic)/compressed"/>
     </node>
-    <node pkg="rwrc26_bringup" type="road_edge_stop.py" name="stop_line_stop" required="true">
+    <node pkg="rwrc26_bringup" type="road_edge_stop.py" name="stop_line_stop" clear_params="true" required="true">
       <param name="once_per_target" value="true"/>
-      <rosparam param="queue_sections" subst_value="true">$(arg queue_sections)</rosparam>
-      <rosparam param="line_targets" subst_value="true">$(arg stop_line_targets)</rosparam>
+      <param if="$(eval arg('white_line_config') == '' and arg('queue_sections') == '' and arg('stop_line_targets') == '')" name="white_line_map" value="$(arg white_line_map)" type="str"/>
+      <rosparam if="$(eval arg('white_line_config') != '' and arg('queue_sections') == '' and arg('stop_line_targets') == '')" command="load" file="$(arg white_line_config)"/>
+      <rosparam if="$(eval arg('queue_sections') != '')" param="queue_sections" subst_value="true">$(arg queue_sections)</rosparam>
       <param name="release_mode" value="$(arg road_edge_release_mode)"/>
       <param name="joy_topic" value="$(arg road_edge_joy_topic)"/>
       <param name="joy_start_button" value="$(arg road_edge_joy_start_button)"/>
@@ -233,7 +240,7 @@
     <param name="cmd_vel_topic" value="$(arg planner_cmd_vel_topic)"/>
     <param name="queue_slow_distance" type="double" value="$(arg queue_slow_distance)"/>
     <param name="queue_stop_distance" type="double" value="$(arg queue_stop_distance)"/>
-    <param name="queue_enabled" value="$(eval arg('enable_white_line_stop') and arg('queue_sections').replace(' ', '') != '[]')"/>
+    <param name="queue_enabled" value="$(arg enable_white_line_stop)"/>
     <param name="diagnostics_enabled" value="$(arg diagnostics)"/>
     <param name="retain_safe_path" value="$(arg retain_safe_path)"/>
     <param name="reference_mode" value="$(arg reference_mode)"/>

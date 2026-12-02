@@ -27,16 +27,17 @@ class RoadEdgeStop:
             raise ValueError("detection_timeout must be positive and finite")
         self.approach = rospy.get_param("~approach", False)
         self.once = rospy.get_param("~once_per_target", False)
-        self.queue_sections = rospy.get_param("~queue_sections", [])
+        map_name = rospy.get_param("~white_line_map", "")
+        routes = rospy.get_param("placenav_runner/white_line", {}) if map_name else {}
+        self.queue_sections = rospy.get_param("~queue_sections", routes.get(map_name, {}).get("queue_sections", []))
         self.queue_target = None
         self.last_queue_command = float("-inf")
         if self.queue_sections:
-            targets = rospy.get_param("~line_targets", [])
             previous_end = -1
             for start, end in self.queue_sections:
                 if (type(start) is not int or type(end) is not int or
-                        not previous_end < start <= end or end not in targets):
-                    raise ValueError("queue_sections must be ordered, disjoint and end at configured stop lines")
+                        not previous_end < start <= end):
+                    raise ValueError("queue_sections must be ordered, disjoint and contain valid node numbers")
                 previous_end = end
         self.active_target = None
         if self.approach:
