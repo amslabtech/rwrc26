@@ -94,8 +94,8 @@
   <arg name="valid_remote" value="$(eval {True: True}[not arg('remote_navigation') or float(arg('path_timeout')) &gt; 0])"/>
   <arg name="valid_remote_role" value="$(eval {True: True}[arg('remote_role') in ['all', 'waypoint'] and float(arg('subgoal_command_timeout')) &gt; 0])"/>
   <arg name="valid_reference" value="$(eval {True: True}[arg('reference_mode') in ['state_machine', 'latest', 'avoidance_commit'] and 0 &lt;= float(arg('path_timeout')) &lt; float('inf')])"/>
-  <!-- Explicit opt-in switches the planner output to the live robot topic. -->
-  <arg name="drive_robot" default="false"/>
+  <!-- Set drive_robot to false to route commands to the validation topic. -->
+  <arg name="drive_robot" default="true"/>
   <arg name="robot_cmd_vel_topic" default="/local_path/cmd_vel"/>
   <arg name="cmd_vel_topic" value="$(eval arg('robot_cmd_vel_topic') if arg('drive_robot') else '/fusion_validation/cmd_vel')"/>
   <arg name="planner_cmd_vel_topic" value="$(eval '/road_edge_stop/input' if arg('road_edge_stop') else arg('cmd_vel_topic'))"/>
