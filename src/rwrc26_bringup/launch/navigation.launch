@@ -116,6 +116,9 @@
   <arg name="interlock_output" value="$(eval '/stop_line_stop/input' if arg('enable_white_line_stop') else arg('edge_input_or_output'))"/>
   <group if="$(arg enable_white_line_stop)">
     <node pkg="road_edge_detector" type="c2_stop_line.py" name="c2_stop_line" clear_params="true" required="true">
+      <!-- numpy with one BLAS thread: its default 32-thread pool spins against the rest of the navigation (12/02). -->
+      <env name="OPENBLAS_NUM_THREADS" value="1"/>
+      <env name="OMP_NUM_THREADS" value="1"/>
       <param if="$(eval arg('white_line_config') == '' and arg('queue_sections') == '' and arg('stop_line_targets') == '')" name="white_line_map" value="$(arg white_line_map)" type="str"/>
       <rosparam if="$(eval arg('white_line_config') != '' and arg('queue_sections') == '' and arg('stop_line_targets') == '')" command="load" file="$(arg white_line_config)"/>
       <rosparam if="$(eval arg('queue_sections') != '')" param="queue_sections" subst_value="true">$(arg queue_sections)</rosparam>

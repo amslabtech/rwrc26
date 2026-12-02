@@ -20,6 +20,9 @@
 
   <!-- ノード名 road_edge → 配信トピックは /road_edge/detected などになる -->
   <node pkg="road_edge_detector" type="road_edge_detector_node.py" name="road_edge" output="screen">
+    <!-- numpy with one BLAS thread: its default 32-thread pool spins against the rest of the navigation (12/02). -->
+    <env name="OPENBLAS_NUM_THREADS" value="1"/>
+    <env name="OMP_NUM_THREADS" value="1"/>
     <rosparam command="load" file="$(arg config)"/>
     <rosparam if="$(arg approach_roi)" param="roi_upper_left">[0.0, 0.75]</rosparam>
     <rosparam if="$(arg approach_roi)" param="roi_upper_right">[1.0, 0.75]</rosparam>
