@@ -10,8 +10,13 @@ from sensor_msgs.msg import CompressedImage
 from std_msgs.msg import String
 
 
-def stripe_row(image, near, min_width):
-    """Find long, thin white tape with similar pavement on both sides."""
+def stripe_row(image, near, min_width, max_saturation=80):
+    """Find long, thin white tape with similar pavement on both sides.
+
+    max_saturation: HSV saturation limit for paint. Under the warm indoor night
+    lighting (dkan 12/02) the white tape measured 60-68 against a floor of ~98,
+    so the former fixed limit of 60 rejected it.
+    """
     frame = cv2.resize(image, (960, 620), interpolation=cv2.INTER_AREA)
     height, width = frame.shape[:2]
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY).astype(np.int16)
@@ -22,7 +27,7 @@ def stripe_row(image, near, min_width):
     rows = gray[top:height-gap]
     contrast = rows - np.maximum(gray[top-gap:height-2*gap], gray[top+gap:])
     hsv = cv2.cvtColor(frame[top:height-gap], cv2.COLOR_BGR2HSV)
-    paint = (contrast >= 25) & (rows >= 130) & (hsv[:, :, 1] <= 60)
+    paint = (contrast >= 25) & (rows >= 130) & (hsv[:, :, 1] <= max_saturation)
     lines = cv2.HoughLinesP(paint.astype(np.uint8), 1, np.pi / 360, 45,
                             minLineLength=max(120, int(width * min_width)), maxLineGap=12)
     if lines is None:
@@ -66,6 +71,9 @@ class Detector:
         self.radius = rospy.get_param("~node_radius", config.get("stop_line_node_radius", 0))
         self.near = rospy.get_param("~near_row", route.get("near_row", 0.82))
         self.width = rospy.get_param("~min_width", route.get("min_width", 0.20))
+        self.max_saturation = rospy.get_param("~max_saturation", route.get("max_saturation", 80))
+        if not 0 < self.max_saturation <= 255:
+            raise ValueError("max_saturation must be in (0, 255]")
         if type(self.radius) is not int or self.radius < 0 or not 0.58 <= self.near < 1 or not 0 < self.width <= 1:
             raise ValueError("Invalid stop-line search window or image thresholds")
         self.before = rospy.get_param("~node_before", config.get("stop_line_node_before", self.radius))
@@ -103,7 +111,7 @@ class Detector:
             if frame is None:
                 self.count = 0
                 return
-            row = stripe_row(frame, self.near, self.width)
+            row = stripe_row(frame, self.near, self.width, self.max_saturation)
         continuous = (target == self.target and self.last_stamp is not None
                       and stamp - self.last_stamp <= 0.35 and self.row is not None
                       and row is not None and abs(row - self.row) <= 0.06)
