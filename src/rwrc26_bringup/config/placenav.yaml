@@ -1,5 +1,5 @@
-# 実機用のPlaceNav調整値。navigation.launchが読み込む。
-# *_dev.yamlは開発用。初期値は同じだが、以後はそれぞれ独立して調整する。
+# 開発用のPlaceNav調整値。navigation_debug.launchが読み込む。
+# 実機用placenav.yamlとは独立したファイル。初期値だけ同じにしている。
 # 明示したlaunch引数が、このYAMLより優先される。
 # 下記は既存値の移行であり、実機で最適化済みの値という意味ではない。
 

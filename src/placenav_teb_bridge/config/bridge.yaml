@@ -1,11 +1,3 @@
-# Opt-in: track a collision-checked TEB path without reoptimizing it each tick.
-# Requires reference_mode=latest. Enable through retain_safe_path:=true.
-retain_safe_path: false
-retention_max_duration: 3.0
-retention_max_deviation: 0.20
-retention_lookahead: 0.30
-retention_goal_shift: 0.75
-
 path_topic: /placenav/gnm_path
 cmd_vel_topic: /cmd_vel
 controller_frequency: 5.0
@@ -19,7 +11,7 @@ teb_local_plan_topic: /placenav_teb_bridge/TebLocalPlannerROS/local_plan
 obstacle_trigger_distance: 1.0 # 2.5
 obstacle_corridor_width: 0.1 # 0.8
 obstacle_min_forward_distance: 0.1
-obstacle_cost_threshold: 253
+obstacle_cost_threshold: 253  
 avoidance_clear_time: 1.0
 recovery_stable_time: 1.0
 minimum_avoidance_plan_poses: 3
@@ -48,7 +40,7 @@ local_costmap:
 
   stvl:
     enabled: true
-    voxel_decay: 30.0 # 1.0, 5.0, 10
+    voxel_decay: 8.0 # 1.0, 5.0, 10
     decay_model: 0
     voxel_size: 0.05
     track_unknown_space: false
@@ -115,8 +107,8 @@ TebLocalPlannerROS:
   free_goal_vel: false
   complete_global_plan: true
 
-  min_obstacle_dist: 0.20 # 0.25
-  inflation_dist: 0.20 # 0.70
+  min_obstacle_dist: 0.15 # !0.25
+  inflation_dist: 0.70 # 0.70
   include_costmap_obstacles: true
   costmap_obstacles_behind_robot_dist: 1.0
   obstacle_poses_affected: 15
@@ -136,10 +128,10 @@ TebLocalPlannerROS:
   weight_kinematics_turning_radius: 1
   weight_optimaltime: 1
   weight_shortest_path: 0
-  weight_obstacle: 100
+  weight_obstacle: 50 # !100
   weight_inflation: 5.0
   # Keep the GNM route as guidance, but allow local detours around obstacles.
-  weight_viapoint: 2
+  weight_viapoint: 10 # !2 ,20
   weight_adapt_factor: 2
 
   enable_homotopy_class_planning: true
