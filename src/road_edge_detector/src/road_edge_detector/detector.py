@@ -124,6 +124,7 @@ DEFAULT_PARAMS = {
                                    #   歩道の脇の壁のように、画像の上までずっと明るくなめらかな所は数えない）
     "oncw_tau": None,              # この判定だけの cwp_tau（None = cwp_tau と同じ）
     "oncw_bmax": None,             # この判定だけの cwp_bmax（None = cwp_bmax と同じ）
+    "oncw_brel": None,             # この判定だけの cwp_brel（None = cwp_brel と同じ。2026-12-03: 線の向こうの白線の条件だけを変えて試すため）
     # 影の縁を除く（2026-12-02、既定は使わない。targets の detector: で道路端ごとに有効にする）。
     # 線のすぐ向こう・すぐ手前の帯（band_gap・band_width の帯）のうち、暗い側の明るさが明るい側の shadow_ratio 倍より暗く、
     # 暗い側の色が青い（Lab の b が明るい側より shadow_db 以上小さい）線は、影の縁として道路端の候補から除く（区間ごとの値の中央値）。
@@ -680,7 +681,7 @@ def _paint_underfoot(L, G, Bc, dh, p):
     cmin = float(p.get("cwp_cmin", 0.0) or 0.0)
     tau = float((p.get("oncw_tau") if p.get("oncw_tau") is not None else p.get("cwp_tau", 0.0)) or 0.0)
     bmax = p.get("oncw_bmax") if p.get("oncw_bmax") is not None else p.get("cwp_bmax")
-    brel = p.get("cwp_brel")
+    brel = p.get("oncw_brel") if p.get("oncw_brel") is not None else p.get("cwp_brel")
     use_b = Bc is not None and (bmax is not None or brel is not None)
     edges = np.linspace(0, W, int(p["n_bins"]) + 1).astype(int)
     n = 0
