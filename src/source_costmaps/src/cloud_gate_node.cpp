@@ -1,4 +1,4 @@
-#include <source_costmaps/cloud.h>
+#include "floor_plane.h"
 #include <diagnostic_msgs/DiagnosticArray.h>
 #include <ros/ros.h>
 #include <tf2/LinearMath/Transform.h>
@@ -26,6 +26,8 @@ class CloudGate {
   std::map<Key, unsigned> previous_;
   std::string input_, output_, fixed_, base_, expected_, override_, state_{"missing"}, error_;
   double max_age_, future_, tf_wait_, min_height_, max_height_, min_range_, max_range_, voxel_, confirmation_gap_;
+  bool correct_floor_;
+  double camera_height_;
   int confirmations_, min_points_;
   uint64_t received_ = 0, published_ = 0, stale_ = 0, invalid_ = 0, order_ = 0, tf_drops_ = 0, resets_ = 0;
   size_t retained_ = 0;
@@ -78,12 +80,26 @@ class CloudGate {
     try {
       const auto all = sc::transformXYZ(*pending_, sensor_to_base);
       const auto& origin = sensor_to_base.transform.translation;
+      const Eigen::Vector3d camera(origin.x, origin.y, origin.z);
+      sc::FloorPlane floor;
+      if (correct_floor_ && !sc::fitFloor(all, camera, camera_height_, floor)) {
+        previous_.clear(); pending_.reset(); ++invalid_;
+        state_ = error_ = "no_valid_floor";
+        return;
+      }
       sc::Points selected;
       for (const auto& p : all) {
-        const double dx = p[0]-origin.x, dy = p[1]-origin.y, dz = p[2]-origin.z;
-        const double r2 = dx*dx+dy*dy+dz*dz;
-        if (p[2] >= min_height_ && p[2] <= max_height_ && r2 >= min_range_*min_range_ && r2 <= max_range_*max_range_)
-          selected.push_back(p);
+        Eigen::Vector3d ray = Eigen::Vector3d(p[0], p[1], p[2]) - camera;
+        double height = p[2];
+        if (correct_floor_) {
+          height = floor.scale * (floor.normal.dot(ray) + floor.offset);
+          ray *= floor.scale;
+        }
+        const double r2 = ray.squaredNorm();
+        if (height >= min_height_ && height <= max_height_ && r2 >= min_range_*min_range_ && r2 <= max_range_*max_range_) {
+          const Eigen::Vector3d base_point = camera + ray;
+          selected.push_back({{float(base_point.x()), float(base_point.y()), float(base_point.z())}});
+        }
       }
       const auto global = sc::transformXYZ(sc::makeCloud(selected, pending_->header), base_to_fixed);
       // Current-frame centroids only. Historical frames confirm a voxel; their
@@ -135,6 +151,8 @@ public:
     if (input_.empty() || output_.empty() || nh_.resolveName(input_) == nh_.resolveName(output_) ||
         (!override_.empty() && expected_.empty()) || fixed_ == base_)
       throw std::invalid_argument("invalid topics/frames; frame_override requires expected_input_frame");
+    pnh_.param("correct_floor_depth", correct_floor_, false);
+    camera_height_=number("camera_height", .6075);
     max_age_=number("max_age", .3); future_=number("future_tolerance", .05, true); tf_wait_=number("tf_wait", .3);
     min_height_=number("min_height", .10, true); max_height_=number("max_height", 1.5);
     min_range_=number("min_range", .15, true); max_range_=number("max_range", 3.0);

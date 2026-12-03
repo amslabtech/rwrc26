@@ -18,6 +18,8 @@ d435_gate:
   confirmation_max_gap: 0.4
 
 unik3d_gate:
+  correct_floor_depth: true
+  camera_height: 0.6075
   input_topic: /c2/depth/points
   output_topic: /obstacles/unik3d/points
   fixed_frame: odom
