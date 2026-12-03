@@ -132,6 +132,10 @@ DEFAULT_PARAMS = {
     "shadow_enable": False,
     "shadow_ratio": 0.25,
     "shadow_db": 4.0,
+    # （2026-12-03、既定は使わない）影の縁に見える線でも、線の向こうに横断歩道の白線が見える区間（cw_paint）が shadow_keep_paint 以上なら
+    # 除かない（白線の縁とセットで揃った道路端を、影の除外より優先する。道路端や白線の縁にちょうど影がかかっているとき用）。
+    # 0 = 使わない。cwp_enable が必要。gate の confirm_paint と同じ値にする。残した線は shadow_kept = True（デバッグ画像では青の点線）
+    "shadow_keep_paint": 0,
     # 線の向こうの路面を見る（2026-12-02、既定は使わない。targets の detector: で道路端ごとに有効にする）。
     # 線のずっと先（surf_gaps の隙間。厚さは band_width）の帯と、線の手前の帯（band_gap2 の帯）を比べ、測れた隙間がすべて
     # 「明るさの比の対数 < surf_dL」かつ「模様の細かさ（勾配 ÷ 明るさ）の比の対数 < surf_dT」なら、線の向こうも手前と同じ路面
@@ -1092,6 +1096,11 @@ class RoadEdgeDetector(object):
                     _strip_check(lab[:, :, 0], c, dh, p)
             if p.get("cwp_enable", False):         # 線の向こうに横断歩道の白線が見える区間の数（confirm_paint で使う）
                 c["cw_paint"], c["cw_start"] = _paint_beyond(lab[:, :, 0], grad, c, dh, p, lab[:, :, 2] - 128.0)
+            # 白線の縁とセットで揃った線は、影の縁でも除かない（shadow_keep_paint。2026-12-03）
+            keep = int(p.get("shadow_keep_paint", 0) or 0)
+            c["shadow_kept"] = bool(keep > 0 and c.get("shadow", False) and int(c.get("cw_paint", -1)) >= keep)
+            if c["shadow_kept"]:
+                c["shadow"] = False
             if p.get("sig_enable", False):         # 道路端とその先のセット（confirm_sig・sig_exclude で使う。2026-12-02）
                 c["sig_bins"], c["sig_n"], c["sig_d"], c["sig_n2"] = _sig_check(warped, c, dh, p)
                 known = c["sig_n"] >= int(p["sig_min_bins"])
