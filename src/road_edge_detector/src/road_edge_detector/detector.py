@@ -75,6 +75,105 @@ DEFAULT_PARAMS = {
     "own_th": 0.0,                 # 区間ごとの「今いる路面との差」の閾値
     "pass_ratio": 0.6,             # 両方の条件を満たす区間の割合の下限
     "rel_th": 0.3,                 # 画像内で一番強い境界に対する相対的な強さの下限
+    # 同じ舗装の中の帯（2026-11-30、既定は使わない）。線のずっと先（beyond_gap）の帯と、線のすぐ手前の帯の、明るさを除いた差
+    # （色と模様）が beyond_th より小さい線は、道路端ではなく「同じ舗装の中の明るい帯」（歩道を横切る石の帯など）として除く。
+    # 明るさを使わないのは、晴れの日の影で「帯の先が違う路面」に見えないようにするため
+    "beyond_gap": 0.0,             # 線のずっと先の帯までの隙間（高さに対する割合。0 = 使わない。E02 の石の帯には 0.16）
+    "beyond_th": 1.5,              # 差の下限（帯の先が同じ舗装なら 0.3〜1.2、本物の道路端なら 1.9〜4.9 だった）
+    # 歩道を横切る石の帯（2026-12-01、既定は使わない。E02 の手前で、道路端と誤判定しやすい線。targets の detector: で有効にする）。
+    # 線のすぐ向こうに、決まった幅（strip_wmin〜strip_wmax）の、両側より明るい帯があり、その先 strip_look の中に
+    # 横断歩道の白線（幅 strip_paint_w 以上の明るい塗装）が無い線は、道路端ではなく「歩道を横切る石の帯の手前の縁」として除く。
+    # E02 の道路端も、線のすぐ向こうが同じくらいの幅の明るい帯に見えるが、その先に横断歩道の白線がある（そこで見分ける）。
+    # 帯の先 strip_look まで ROI の中に見えない区間は判断しない（遠くの線は除かない）。明るさは帯の周りとの差だけを使う（晴れ・曇りで色が変わるため）
+    "strip_enable": False,
+    "strip_wmin": 0.068,           # 帯の幅の下限（射影後の高さに対する割合。E02 の石の帯は 0.076〜0.087 = 20〜23 画素）
+    "strip_wmax": 0.091,           # 帯の幅の上限
+    "strip_dL": 10.0,              # 帯が手前・向こうの舗装より明るい差の下限（Lab の L, 0〜255）
+    "strip_frac": 0.5,             # 帯に見える区間（線を n_bins に分けたもの）の割合の下限
+    "strip_look": 0.38,            # 帯の先、横断歩道の白線を探す長さ（高さに対する割合。白線は帯の先 17〜66 画素から始まっていた）
+    "strip_paint_dL": 45.0,        # 白線とみなす明るさ（手前と帯の向こうの舗装より、これ以上明るい）
+    "strip_paint_w": 0.11,         # 白線とみなす幅の下限（高さに対する割合。石の帯の幅より十分広く）
+    "strip_paint_bins": 2,         # 白線が見える区間がこの数以上なら、帯の線にしない
+    # 線の向こうの横断歩道の白線（2026-12-01、既定は使わない。targets の detector: で有効にし、gate: の confirm_paint で使う）。
+    # 線を n_bins に分けた区間ごとに、線の向こうの明るさの縦の並びを取り、線から cwp_start までの所から始まる、
+    # 明るさ cwp_L 以上が cwp_len 以上続く所があり、そこの明るさの勾配（表面の模様の細かさ）の中央値が cwp_G 以下なら
+    # 「横断歩道の白線が見える区間」と数える（cw_paint）。塗装は明るく表面がなめらか。日なたの歩道や石の帯は模様があり、影は暗い
+    "cwp_enable": False,
+    "cwp_L": 110.0,                # 白線とみなす明るさの下限（Lab の L, 0〜255。白線は曇りで 131〜160、晴れで 150〜186 だった）
+    "cwp_G": 20.0,                 # 白線とみなす、明るい所の勾配の中央値の上限（白線 3〜16、日なたの歩道・石の帯 22〜45 だった）
+    "cwp_len": 0.114,              # 白線とみなす長さの下限（射影後の高さに対する割合。30 画素。石の帯の幅 20〜23 画素より長く）
+    "cwp_start": 0.38,             # 白線が始まる位置の上限（線からの距離。高さに対する割合。100 画素。E02 の道路端では 91 画素まで、
+                                   #   E01 の道路端のブロックの列の手前の縁では 162 画素までだった（E01 は targets で広げる））
+    "cwp_look": 0.76,              # 線の向こう、明るさを調べる長さ（高さに対する割合。200 画素）
+    # （2026-12-01 夜）画像の明るさ・かすみ・ぼけが変わっても日なたの歩道を白線にしないための条件（既定は使わない = A085T と同じ）。
+    # 明るさの値そのもの（cwp_L）と模様の細かさ（cwp_G）だけだと、画像をかすませる・少しぼかすと、影の向こうの日なたの歩道が
+    # 「明るくなめらか」になって白線に見え、暗くすると白線が cwp_L に届かない（保存した画像を変えて試した）
+    "cwp_rel": 0.0,                # 白線とみなす明るさ = 線の向こうの明るさの 10 パーセンタイル + cwp_rel ×（90 − 10 パーセンタイル）
+                                   #   （0 = 使わない。使うときも cwp_L 以上は求める）
+    "cwp_cmin": 0.0,               # 線の向こうの明るさの幅（90 − 10 パーセンタイル）の下限（白線とアスファルトの差。かすみで小さくなる）
+    "cwp_tau": 0.0,                # 白線の勾配の中央値 ÷ 明るさの幅 の上限（模様の細かさを、周りとの明るさの差で割ったもの。0 = 使わない）
+    "cwp_bmax": None,              # 白線の黄み（Lab の b。128 を 0 とした値）の上限（日なたの歩道は +6〜+12、白線は -30〜+3 だった。None = 使わない）
+    "cwp_brel": None,              # 白線の黄みが、線の向こうのほかの所より強い差の上限（カメラの色合わせが変わっても使えるように。None = 使わない）
+    # ロボットのすぐ前の横断歩道の白線（2026-12-01 夜、既定は使わない。targets の detector: で有効にし、gate: の cross_stop で使う）。
+    # 射影後の画像を n_bins の縦の帯に分け、帯ごとに、画像のいちばん下の行から上へ続く明るい所を探す。白線とみなす条件
+    # （明るさ・模様の細かさ・黄み）は上の cwp_*（cwp_L, cwp_G, cwp_rel, cwp_cmin, cwp_tau, cwp_bmax, cwp_brel）と同じ。
+    # 明るさの幅（10〜90 パーセンタイル）は、その帯の画像の上から下まで全体で測る
+    "oncw_enable": False,
+    "oncw_len": 0.076,             # 下の縁から続く白線の長さの下限（高さに対する割合。20 画素）
+    "oncw_maxlen": 0.42,           # その長さの上限（110 画素。ロボットのすぐ前の横断歩道の白線 1 本は 65〜80 画素に見えた。
+                                   #   歩道の脇の壁のように、画像の上までずっと明るくなめらかな所は数えない）
+    "oncw_tau": None,              # この判定だけの cwp_tau（None = cwp_tau と同じ）
+    "oncw_bmax": None,             # この判定だけの cwp_bmax（None = cwp_bmax と同じ）
+    "oncw_brel": None,             # この判定だけの cwp_brel（None = cwp_brel と同じ。2026-12-03: 線の向こうの白線の条件だけを変えて試すため）
+    # 影の縁を除く（2026-12-02、既定は使わない。targets の detector: で道路端ごとに有効にする）。
+    # 線のすぐ向こう・すぐ手前の帯（band_gap・band_width の帯）のうち、暗い側の明るさが明るい側の shadow_ratio 倍より暗く、
+    # 暗い側の色が青い（Lab の b が明るい側より shadow_db 以上小さい）線は、影の縁として道路端の候補から除く（区間ごとの値の中央値）。
+    # ユーザーが影と判断した線は 0.08〜0.52 倍・b が 5〜17 小さく、正しい道路端は 0.29 倍以上だった（11/28・11/29 の bag。eval/feat）
+    "shadow_enable": False,
+    "shadow_ratio": 0.25,
+    "shadow_db": 4.0,
+    # （2026-12-03、既定は使わない）影の縁に見える線でも、線の向こうに横断歩道の白線が見える区間（cw_paint）が shadow_keep_paint 以上なら
+    # 除かない（白線の縁とセットで揃った道路端を、影の除外より優先する。道路端や白線の縁にちょうど影がかかっているとき用）。
+    # 0 = 使わない。cwp_enable が必要。gate の confirm_paint と同じ値にする。残した線は shadow_kept = True（デバッグ画像では青の点線）
+    "shadow_keep_paint": 0,
+    # 線の向こうの路面を見る（2026-12-02、既定は使わない。targets の detector: で道路端ごとに有効にする）。
+    # 線のずっと先（surf_gaps の隙間。厚さは band_width）の帯と、線の手前の帯（band_gap2 の帯）を比べ、測れた隙間がすべて
+    # 「明るさの比の対数 < surf_dL」かつ「模様の細かさ（勾配 ÷ 明るさ）の比の対数 < surf_dT」なら、線の向こうも手前と同じ路面
+    # （歩道を横切る帯・継ぎ目など）として道路端の候補から除く。測れた隙間が surf_min_gaps 未満の線（遠くの線）は除かない。
+    # 正しい道路端は線の先が車道・白線なので、どこかの隙間で差が出る
+    "surf_enable": False,
+    "surf_gaps": [0.16, 0.20, 0.25],
+    "surf_dL": 0.15,
+    "surf_dT": 0.30,
+    "surf_min_gaps": 2,
+    # 道路端とその先のセット（2026-12-02、既定は使わない。targets の detector: で sig_enable にし、gate: の confirm_sig で使う）。
+    # 線の手前（sig_near の範囲）と線の先（sig_far の範囲。射影後の高さに対する割合）の色味を区間ごとに比べ、
+    # 色味の差 D = √((色の比の差 / sig_wc)² + (明るさの比の対数 / sig_wl)²) が sig_th 以上の区間が sig_frac 以上なら「前後の色味が違う線」。
+    #   色の比 = (log(R/G), log(B/G))。同じフレームの 2 か所の差なので、カメラの明るさや光の色（晴れ・曇り）は打ち消され、どの色でも使える。
+    #   影で変わる向き（sig_dir。影の見本から求めた (log(R/G), log(B/G)) の向き）の成分は sig_ws 倍にして数える。sig_wl 0 = 明るさを使わない
+    # E02 の「道路端と誤検知しやすい線」は線の前後が同じ舗装なので差が小さい。正しい道路端は線の先が車道で差が大きい（eval/sig）
+    "sig_enable": False,
+    "sig_near": [0.023, 0.080],    # 線のすぐ手前の範囲（6〜21 画素）
+    "sig_near2": [0.114, 0.182],   # 線の手前の、帯の幅を飛ばした範囲（30〜48 画素。None = 使わない）。線のすぐ手前が帯（帯の奥の縁の線）でも、
+                                   #   帯の手前の舗装と比べられるように。区間ごとの差は、すぐ手前・帯の手前の両方との差の小さい方
+    "sig_far": [0.114, 0.182],     # 線の先の範囲（30〜48 画素。E02 の道路端の帯 20〜28 画素の先）
+    "sig_need_full": True,         # true なら、帯の手前（sig_near2）まで測れたフレームの判定だけを使う（追っている線ごとに覚えておく。
+                                   #   ROI の下の方では sig_near2 が画面の外になるので、遠くから追ってきたときの判定を使う）
+    "sig_confirm_n": 2,            # 1 以上: 追っている線で「前後の色味が違う」がこの回数出たら、その線は以後ずっと道路端のセットとする
+                                   #   （0 = いちばん新しい判定を使う）
+    "sig_wc": 0.03,                # 色の比の差の目安
+    "sig_ws": 0.3,                 # 影で変わる向きの成分の重み
+    "sig_dir": [-0.266, 0.964],    # 影で変わる向き（暗い側 − 明るい側の (log(R/G), log(B/G))）
+    "sig_wl": 0.15,                # 明るさの比の対数の目安（0 = 明るさを使わない）
+    "sig_th": 1.5,                 # 色味の差のしきい値（これ以上の区間を「前後の色味が違う」と数える。E02 の 5 か所で 1.0〜1.5 を比べた）
+    "sig_frac": 0.5,               # 「前後の色味が違う」区間の割合の下限
+    "sig_min_bins": 3,             # 測れた区間がこれ未満なら分からない（線の先が ROI の外。遠くの線）
+    # 前後の色味が同じ線を除く（2026-12-02 ユーザー: 道路端を探しながら、道路端と思われる線（そのフレームで選んだ赤の線）を見つけたら
+    #   その前後の色味を調べ、同じ色味ならその線を除く。判定（配信するか）の段階では調べない）。sig_enable が false でも使える:
+    #   そのときは、選んだ線だけを測り（測れて「前後が同じ」なら除いて選び直す。sig_exclude_max 回まで）、ほかの線は測らない
+    "sig_exclude": False,
+    "sig_exclude_max": 3,          # 1 フレームで選び直す回数の上限
+    "sig_exclude_track": False,    # true なら、連続検出がいま追っている線（赤に選ばれず弱い線として追っている線も）も測り、同じ色味なら除く
     "band_ext": 0.035,             # 選んだ線の手前この範囲（正規化 y）に有効な線があれば寄せる
 
     # 横断歩道の白線（v0.2）
@@ -364,11 +463,12 @@ def _dist(X, Y, p):
 
 def _band(lab, grad, xs, yc, k0, k1, sign):
     """曲線 yc の上(sign=-1) / 下(sign=+1) に距離 k0〜k1 の帯を取り、(L, a, b, 模様) を返す"""
-    H = lab.shape[0]
+    H, W = lab.shape[:2]
     ks = np.arange(k0, k1)
     yy = np.round(yc[None, :] + sign * ks[:, None]).astype(int)
     xx = np.broadcast_to(xs[None, :], yy.shape)
-    m = (yy >= 0) & (yy < H)
+    # 横方向も画像の中だけ（線分の端は画像の外に少しはみ出すことがあり、幅ちょうどの x で止まっていた。2026-11-30）
+    m = (yy >= 0) & (yy < H) & (xx >= 0) & (xx < W)
     if m.sum() < 0.3 * m.size or m.sum() < 8:
         return None
     med = np.median(lab[yy[m], xx[m]], axis=0)
@@ -381,13 +481,13 @@ def _side_yellow(lab, cand, dh, p):
     w = max(2, int(round(p["band_width"] * dh)))
     xs = np.arange(int(cand["x0"]), max(int(cand["x0"]) + 1, int(cand["x1"])))
     yc = np.polyval(cand["coef"], xs)
-    H = lab.shape[0]
+    H, W = lab.shape[:2]
     out = []
     for sign in (-1, +1):
         ks = np.arange(g1, g1 + w)
         yy = np.round(yc[None, :] + sign * ks[:, None]).astype(int)
         xx = np.broadcast_to(xs[None, :], yy.shape)
-        m = (yy >= 0) & (yy < H)
+        m = (yy >= 0) & (yy < H) & (xx >= 0) & (xx < W)     # 横方向も画像の中だけ（2026-11-30）
         if m.sum() < 8:
             out.append(0.0)
             continue
@@ -396,13 +496,329 @@ def _side_yellow(lab, cand, dh, p):
     return out[0], out[1]
 
 
+def _dist_ab_tex(X, Y, p):
+    """明るさを除いた見た目の差 = 色の差 + 模様の差（影で明るさが変わっても、あまり変わらない）"""
+    return (math.hypot(X[1] - Y[1], X[2] - Y[2]) / p["sigma_ab"]
+            + abs(math.log((X[3] + 1.0) / (Y[3] + 1.0))) / p["sigma_T"])
+
+
+def _longest_run(mask):
+    best = run = 0
+    for v in mask:
+        run = run + 1 if v else 0
+        best = max(best, run)
+    return best
+
+
+def _strip_check(L, cand, dh, p):
+    """
+    歩道を横切る石の帯の手前の縁か（2026-12-01、strip_*）。区間ごとに、線から向こうへ明るさ（L）の縦の並びを取り、
+      - 帯の向こうの縁 = 線から strip_wmin〜strip_wmax あたりで明るさがいちばん大きく下がる所
+      - 帯（線〜向こうの縁）が、手前の舗装・帯の向こうの舗装の両方より strip_dL 以上明るいか
+      - 帯の先 strip_look の中に、幅 strip_paint_w 以上の明るい塗装（横断歩道の白線）があるか
+    戻り値: (帯の線か, 帯に見えた区間の割合, 白線が見えた区間の数, 判断できた区間の数, 帯の幅の中央値 [画素])
+    """
+    H, W = L.shape[:2]
+    g1 = max(1, int(round(p["band_gap"] * dh)))
+    g2 = max(g1 + 1, int(round(p["band_gap2"] * dh)))
+    w = max(2, int(round(p["band_width"] * dh)))
+    wlo = int(round(p["strip_wmin"] * dh))
+    whi = int(round(p["strip_wmax"] * dh))
+    k_lo, k_hi = max(4, int(round(0.75 * wlo))), int(round(1.25 * whi))
+    look = int(round(p["strip_look"] * dh))
+    pw = max(2, int(round(p["strip_paint_w"] * dh)))
+    kmin = -(g2 + w)
+    kmax = k_hi + 4 + look
+    ks = np.arange(kmin, kmax + 1)
+    o = -kmin                                  # ks の中の k = 0 の番号
+    edges = np.linspace(cand["x0"], cand["x1"], int(p["n_bins"]) + 1)
+    nvalid = nband = npaint = 0
+    widths = []
+    for b0, b1 in zip(edges[:-1], edges[1:]):
+        xs = np.arange(int(b0), max(int(b0) + 1, int(b1)))
+        xs = xs[(xs >= 0) & (xs < W)]
+        if len(xs) < 3:
+            continue
+        yc = np.polyval(cand["coef"], xs)
+        yy = np.round(yc[None, :] - ks[:, None]).astype(int)      # k が正 = 線の向こう（画像の上）
+        inside = (yy >= 0) & (yy < H)
+        v = np.where(inside, L[np.clip(yy, 0, H - 1), xs[None, :]], np.nan)
+        rows_ok = inside.sum(1) >= max(3, 0.5 * len(xs))
+        prof = np.full(len(ks), np.nan, np.float32)
+        if rows_ok.any():
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                prof[rows_ok] = np.nanmedian(v[rows_ok], axis=1)
+        near = prof[o - (g2 + w):o - g2]
+        if np.isnan(near).any():
+            continue
+        N = float(np.median(near))
+        best_k, best_d = None, -np.inf
+        for k in range(k_lo, k_hi + 1):
+            a, b = prof[o + k - 3:o + k], prof[o + k + 1:o + k + 4]
+            if np.isnan(a).any() or np.isnan(b).any():
+                continue
+            d = float(a.mean() - b.mean())
+            if d > best_d:
+                best_k, best_d = k, d
+        if best_k is None:
+            continue
+        inner = prof[o + 3:o + max(5, best_k - 2)]
+        outer = prof[o + best_k + 3:o + best_k + 3 + w]
+        seg = prof[o + best_k + 3:o + best_k + 4 + look]
+        B = float(np.median(outer)) if not np.isnan(outer).any() else np.nan
+        base = max(N, B) if np.isfinite(B) else N
+        if _longest_run(np.nan_to_num(seg, nan=-1e9) >= base + p["strip_paint_dL"]) >= pw:
+            npaint += 1
+        if np.isnan(inner).any() or not np.isfinite(B) or np.isnan(seg).any():
+            continue                           # 帯の先まで ROI の中に見えていない区間は判断しない
+        S = float(np.median(inner))
+        nvalid += 1
+        widths.append(best_k)
+        if wlo <= best_k <= whi and S - N >= p["strip_dL"] and S - B >= p["strip_dL"]:
+            nband += 1
+    frac = nband / float(nvalid) if nvalid else 0.0
+    is_strip = nvalid >= 3 and frac >= p["strip_frac"] and npaint < int(p["strip_paint_bins"])
+    return is_strip, frac, npaint, nvalid, (float(np.median(widths)) if widths else float("nan"))
+
+
+def _runs(mask):
+    """True が続く所の (始め, 終わり) の一覧"""
+    out, s0 = [], None
+    for i, v in enumerate(mask):
+        if v and s0 is None:
+            s0 = i
+        elif not v and s0 is not None:
+            out.append((s0, i - 1))
+            s0 = None
+    if s0 is not None:
+        out.append((s0, len(mask) - 1))
+    return out
+
+
+def _paint_beyond(L, G, cand, dh, p, Bc=None):
+    """
+    線の向こうに横断歩道の白線が見える区間の数（2026-12-01、cwp_*）。区間ごとに、線の 2 画素向こうから cwp_look まで、
+    行ごとの明るさ（L）と勾配（G）の中央値を取り、明るさ cwp_L 以上が続く所のうち、線から cwp_start 以内で始まり、
+    cwp_len 以上続き、勾配の中央値が cwp_G 以下の所があれば数える。ROI の外は見えないものとする
+    cwp_rel / cwp_cmin / cwp_tau / cwp_bmax / cwp_brel（既定は使わない）: 明るさのしきい値と模様の細かさを、その区間の線の向こうの
+    明るさの幅（10〜90 パーセンタイル）に対して決め、白線の黄み（Bc = Lab の b - 128）も調べる（画像の明るさ・かすみ・ぼけに強くする）
+    戻り値: (白線が見える区間の数, 白線が始まる位置の中央値 [画素]。無ければ nan)
+    """
+    H, W = L.shape[:2]
+    ks = np.arange(2, max(3, int(round(p["cwp_look"] * dh))) + 1)
+    k_start = p["cwp_start"] * dh
+    min_len = max(2, int(round(p["cwp_len"] * dh)))
+    rel = float(p.get("cwp_rel", 0.0) or 0.0)
+    cmin = float(p.get("cwp_cmin", 0.0) or 0.0)
+    tau = float(p.get("cwp_tau", 0.0) or 0.0)
+    bmax, brel = p.get("cwp_bmax"), p.get("cwp_brel")
+    use_b = Bc is not None and (bmax is not None or brel is not None)
+    relative = rel > 0 or cmin > 0 or tau > 0
+    edges = np.linspace(cand["x0"], cand["x1"], int(p["n_bins"]) + 1)
+    n, starts = 0, []
+    for b0, b1 in zip(edges[:-1], edges[1:]):
+        xs = np.arange(int(b0), max(int(b0) + 1, int(b1)))
+        xs = xs[(xs >= 0) & (xs < W)]
+        if len(xs) < 3:
+            continue
+        yc = np.polyval(cand["coef"], xs)
+        yy = np.round(yc[None, :] - ks[:, None]).astype(int)      # k が正 = 線の向こう（画像の上）
+        inside = (yy >= 0) & (yy < H)
+        rows_ok = inside.sum(1) >= max(3, 0.5 * len(xs))
+        if not rows_ok.any():
+            continue
+        yi = np.clip(yy, 0, H - 1)
+        pl = np.full(len(ks), np.nan, np.float32)
+        pg = np.full(len(ks), np.nan, np.float32)
+        pb = np.full(len(ks), np.nan, np.float32)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            pl[rows_ok] = np.nanmedian(np.where(inside, L[yi, xs[None, :]], np.nan)[rows_ok], axis=1)
+            pg[rows_ok] = np.nanmedian(np.where(inside, G[yi, xs[None, :]], np.nan)[rows_ok], axis=1)
+            if use_b:
+                pb[rows_ok] = np.nanmedian(np.where(inside, Bc[yi, xs[None, :]], np.nan)[rows_ok], axis=1)
+        thr, C = p["cwp_L"], None
+        if relative:
+            if int(rows_ok.sum()) < 30:            # 明るさの幅を測れるだけ見えていない区間は数えない
+                continue
+            lo, hi = np.nanpercentile(pl, 10), np.nanpercentile(pl, 90)
+            C = float(hi - lo)
+            if C < cmin or C <= 0:
+                continue
+            if rel > 0:
+                thr = max(thr, float(lo) + rel * C)
+        for a, b in _runs(np.nan_to_num(pl, nan=-1e9) >= thr):
+            if ks[a] > k_start:
+                break
+            if b - a + 1 < min_len:
+                continue
+            g = float(np.median(pg[a:b + 1]))
+            if g > p["cwp_G"] or (tau > 0 and g / C > tau):
+                continue
+            if use_b:
+                bm = float(np.nanmedian(pb[a:b + 1]))
+                if bmax is not None and bm > float(bmax):
+                    continue
+                if brel is not None:
+                    rest = np.concatenate([pb[:a], pb[b + 1:]])
+                    rest = rest[np.isfinite(rest)]
+                    if len(rest) >= 10 and bm - float(np.median(rest)) > float(brel):
+                        continue
+            n += 1
+            starts.append(int(ks[a]))
+            break
+    return n, (float(np.median(starts)) if starts else float("nan"))
+
+
+def _paint_underfoot(L, G, Bc, dh, p):
+    """
+    ロボットのすぐ前（射影後の画像のいちばん下）に横断歩道の白線が見える帯の数（2026-12-01 夜、oncw_*）。
+    画像を n_bins の縦の帯に分け、帯ごとに行ごとの明るさ（L）・勾配（G）・黄み（Bc = Lab の b - 128）の中央値を取る。
+    いちばん下の行（から 3 画素以内）まで続く明るい所が oncw_len 以上 oncw_maxlen 以下の長さで、模様の細かさ・黄みが
+    白線の条件（cwp_*。_paint_beyond と同じ）を満たせば数える。判定したい道路端を越えて横断歩道に入ると数が増える
+    """
+    H, W = L.shape[:2]
+    min_len = max(2, int(round(p["oncw_len"] * dh)))
+    max_len = max(min_len, int(round(p["oncw_maxlen"] * dh)))
+    rel = float(p.get("cwp_rel", 0.0) or 0.0)
+    cmin = float(p.get("cwp_cmin", 0.0) or 0.0)
+    tau = float((p.get("oncw_tau") if p.get("oncw_tau") is not None else p.get("cwp_tau", 0.0)) or 0.0)
+    bmax = p.get("oncw_bmax") if p.get("oncw_bmax") is not None else p.get("cwp_bmax")
+    brel = p.get("oncw_brel") if p.get("oncw_brel") is not None else p.get("cwp_brel")
+    use_b = Bc is not None and (bmax is not None or brel is not None)
+    edges = np.linspace(0, W, int(p["n_bins"]) + 1).astype(int)
+    n = 0
+    for x0, x1 in zip(edges[:-1], edges[1:]):
+        if x1 - x0 < 3:
+            continue
+        pl = np.median(L[:, x0:x1], axis=1)
+        lo, hi = np.percentile(pl, 10), np.percentile(pl, 90)
+        C = float(hi - lo)
+        if C <= 0 or C < cmin:
+            continue
+        thr = max(p["cwp_L"], float(lo) + rel * C) if rel > 0 else p["cwp_L"]
+        rr = [r for r in _runs(pl >= thr) if r[1] >= H - 3]
+        if not rr:
+            continue
+        a, b = rr[-1]
+        if not (min_len <= b - a + 1 <= max_len):
+            continue
+        g = float(np.median(np.median(G[a:b + 1, x0:x1], axis=1)))
+        if g > p["cwp_G"] or (tau > 0 and g / C > tau):
+            continue
+        if use_b:
+            pb = np.median(Bc[:, x0:x1], axis=1)
+            bm = float(np.median(pb[a:b + 1]))
+            if bmax is not None and bm > float(bmax):
+                continue
+            if brel is not None:
+                rest = np.concatenate([pb[:a], pb[b + 1:]])
+                if len(rest) >= 10 and bm - float(np.median(rest)) > float(brel):
+                    continue
+        n += 1
+    return n
+
+
+def _mark_strip_partners(cands, dw, dh):
+    """
+    石の帯の線（strip）として除いた線の、帯の向こうの縁（奥の縁）の線も除く（2026-12-01）。
+    連続検出が、除いた手前の縁から、すぐ向こうの奥の縁へ「弱い線」として乗り移って追い続けないため
+    （1129 01-35-47 の 1151.8〜1155.0 秒。帯の厚さは向こうで 0.01 ほどしかなく、support_up の範囲に入る）
+    """
+    strips = [c for c in cands if c.get("strip") and np.isfinite(c.get("strip_w", np.nan))]
+    tol = max(2.0, 0.012 * dh)
+    for c2 in cands:
+        if c2.get("strip"):
+            continue
+        for c in strips:
+            xa, xb = max(c["x0"], c2["x0"]), min(c["x1"], c2["x1"])
+            if xb - xa < 0.15 * dw:
+                continue
+            xs = np.linspace(xa, xb, 7)
+            d = float(np.median(np.polyval(c["coef"], xs) - np.polyval(c2["coef"], xs)))   # 正 = c2 が c より向こう
+            if -tol <= d <= c["strip_w"] + 2.0 * tol:
+                c2["strip"] = True
+                c2["strip_partner"] = True
+                break
+
+
+def _excluded(c):
+    """
+    道路端の候補から除く線か: 同じ舗装の中の帯（beyond_gap）・石の帯（strip_*）・影の縁（shadow_*）・向こうも同じ路面（surf_*）・
+    前後の色味が同じ（sig_* で sig_exclude のとき）
+    """
+    return bool(c.get("band_like", False) or c.get("strip", False) or c.get("shadow", False) or c.get("surf_same", False)
+                or c.get("sig_same", False))
+
+
+def _sig_check(img, cand, dh, p):
+    """
+    道路端とその先のセット（sig_*、2026-12-02）: 線の手前と線の先の色味の差を区間ごとに測る。
+    戻り値: (前後の色味が違う区間の数, 測れた区間の数, 差の中央値, 帯の手前（sig_near2）まで測れた区間の数)
+    """
+    H, W = img.shape[:2]
+    n0, n1 = [max(1, int(round(float(v) * dh))) for v in p["sig_near"]]
+    m0, m1 = ([max(1, int(round(float(v) * dh))) for v in p["sig_near2"]] if p.get("sig_near2") else (None, None))
+    f0, f1 = [max(1, int(round(float(v) * dh))) for v in p["sig_far"]]
+    d = np.asarray(p.get("sig_dir") or [-0.266, 0.964], np.float64)
+    d = d / max(1e-9, float(np.hypot(d[0], d[1])))
+    o = np.array([-d[1], d[0]])
+    wc, ws, wl = float(p["sig_wc"]), float(p["sig_ws"]), float(p.get("sig_wl") or 0.0)
+    edges = np.linspace(cand["x0"], cand["x1"], int(p["n_bins"]) + 1)
+    def color(xs, yc, k0, k1, sign):
+        ks = np.arange(k0, max(k0 + 1, k1))
+        yy = np.round(yc[None, :] + sign * ks[:, None]).astype(int)
+        xx = np.broadcast_to(xs[None, :], yy.shape)
+        m = (yy >= 0) & (yy < H) & (xx >= 0) & (xx < W)
+        if m.sum() < 0.5 * m.size or m.sum() < 8:
+            return None
+        bgr = np.median(img[yy[m], xx[m]].astype(np.float32), axis=0) + 1.0
+        return (math.log(bgr[2] / bgr[1]), math.log(bgr[0] / bgr[1]), float(bgr.mean()))
+
+    def diff(a, b):
+        du, dv = b[0] - a[0], b[1] - a[1]
+        cs, co = du * d[0] + dv * d[1], du * o[0] + dv * o[1]
+        dist = (co ** 2 + (ws * cs) ** 2) / (wc ** 2)
+        if wl > 0:
+            dist += (math.log(b[2] / a[2]) / wl) ** 2
+        return math.sqrt(dist)
+
+    ds, ds2 = [], []                     # ds: すぐ手前との差（全区間）/ ds2: すぐ手前・帯の手前の両方との差の小さい方（帯の手前まで測れた区間）
+    for b0, b1 in zip(edges[:-1], edges[1:]):
+        xs = np.arange(int(b0), max(int(b0) + 1, int(b1)))
+        yc = np.polyval(cand["coef"], xs)
+        far = color(xs, yc, f0, f1, -1)
+        near = color(xs, yc, n0, n1, +1)
+        if far is None or near is None:
+            continue
+        dd = diff(near, far)
+        ds.append(dd)
+        if m0 is not None:
+            near2 = color(xs, yc, m0, m1, +1)
+            if near2 is not None:
+                ds2.append(min(dd, diff(near2, far)))
+    # 帯の手前まで測れた区間が sig_min_bins 以上なら、その区間だけで判定する（すぐ手前が帯の区間を混ぜないため）
+    use = ds2 if (m0 is not None and len(ds2) >= int(p["sig_min_bins"])) else ds
+    if not use:
+        return 0, 0, float("nan"), len(ds2)
+    use = np.array(use)
+    return int((use >= float(p["sig_th"])).sum()), len(use), float(np.median(use)), len(ds2)
+
+
 def _bin_features(lab, grad, cand, dh, p, ref):
     g1 = max(1, int(round(p["band_gap"] * dh)))
     g2 = max(g1 + 1, int(round(p["band_gap2"] * dh)))
     w = max(2, int(round(p["band_width"] * dh)))
+    g3 = int(round(p.get("beyond_gap", 0.0) * dh))
+    beyonds = []
     edges = np.linspace(cand["x0"], cand["x1"], int(p["n_bins"]) + 1)
     steps, owns = [], []
     side_a, side_b = [], []
+    use_shadow = bool(p.get("shadow_enable", False))
+    surf_ks = [int(round(float(g) * dh)) for g in (p.get("surf_gaps") or [])] if p.get("surf_enable", False) else []
+    sh_ratio, sh_db = [], []
+    surf = [[] for _ in surf_ks]
     for b0, b1 in zip(edges[:-1], edges[1:]):
         xs = np.arange(int(b0), max(int(b0) + 1, int(b1)))
         yc = np.polyval(cand["coef"], xs)
@@ -414,15 +830,43 @@ def _bin_features(lab, grad, cand, dh, p, ref):
             side_a.append(A1[0])
         if B1 is not None:
             side_b.append(B1[0])
+        if use_shadow and A1 is not None and B1 is not None:     # 影の縁か（shadow_*）: 暗い側 ÷ 明るい側の明るさと、暗い側の青さ
+            dark, bright = (A1, B1) if A1[0] < B1[0] else (B1, A1)
+            sh_ratio.append((dark[0] + 1.0) / (bright[0] + 1.0))
+            sh_db.append(dark[2] - bright[2])
+        if surf_ks and B2 is not None:                           # 線のずっと先の路面が手前と同じか（surf_*）
+            tB = B2[3] / (B2[0] + 1.0)
+            for j, k in enumerate(surf_ks):
+                A3 = _band(lab, grad, xs, yc, k, k + w, -1)
+                if A3 is None:
+                    continue
+                tA = A3[3] / (A3[0] + 1.0)
+                surf[j].append((abs(math.log((A3[0] + 1.0) / (B2[0] + 1.0))), abs(math.log((tA + 1e-3) / (tB + 1e-3)))))
         if A1 is None or B1 is None or A2 is None or B2 is None:
             continue
         # 境界のすぐ近くと少し離れた位置の両方で差があること（細い白線はここで落ちる）
         steps.append(min(_dist(A1, B1, p), _dist(A2, B2, p)))
         # 向こう側(A)の方が、手前側(B)より「今いる路面」と違うこと
         owns.append(_dist(A2, ref, p) - _dist(B2, ref, p))
+        if g3 > 0:      # 線のずっと先が、線のすぐ手前と同じ舗装か（beyond_gap。ROI の外なら測らない）
+            A3 = _band(lab, grad, xs, yc, g3, g3 + w, -1)
+            if A3 is not None:
+                beyonds.append(_dist_ab_tex(A3, B2, p))
     # 線のすぐ向こう側・手前側の明るさ（白線を見つけるのに使う）
     cand["L_far"] = float(np.median(side_a)) if side_a else float("nan")
     cand["L_near"] = float(np.median(side_b)) if side_b else float("nan")
+    cand["beyond"] = float(np.median(beyonds)) if beyonds else float("nan")
+    cand["shadow"] = False
+    if sh_ratio:
+        cand["sh_ratio"] = float(np.median(sh_ratio))
+        cand["sh_db"] = float(np.median(sh_db))
+        cand["shadow"] = bool(cand["sh_ratio"] < float(p["shadow_ratio"]) and cand["sh_db"] < -float(p["shadow_db"]))
+    cand["surf_same"] = False
+    if surf_ks:
+        meas = [(float(np.median([v[0] for v in s])), float(np.median([v[1] for v in s]))) for s in surf if s]
+        cand["surf_n"] = len(meas)
+        cand["surf_same"] = bool(len(meas) >= int(p.get("surf_min_gaps", 2)) and
+                                 all(dl < float(p["surf_dL"]) and dt < float(p["surf_dT"]) for dl, dt in meas))
     return np.array(steps), np.array(owns)
 
 
@@ -582,6 +1026,7 @@ class RoadEdgeDetector(object):
 
     def __init__(self, params=None):
         self.p = merge_params(params)
+        self.track_hint = None     # 連続検出がいま追っている位置（normalized_y。RoadEdgePipeline が detect の前に入れる。sig_exclude_track で使う）
 
     def detect(self, img, orig_size=None):
         """
@@ -641,6 +1086,27 @@ class RoadEdgeDetector(object):
             else:
                 c["yel_far"] = c["yel_near"] = 0.0
                 c["tactile"] = False
+            # 同じ舗装の中の帯（beyond_gap。測れたときだけ）
+            c["band_like"] = bool(p.get("beyond_gap", 0.0) > 0 and np.isfinite(c.get("beyond", np.nan))
+                                  and c["beyond"] < p["beyond_th"])
+            # 歩道を横切る石の帯の手前の縁（strip_*。向こう側が明るい線だけ調べる）
+            c["strip"] = False
+            if p.get("strip_enable", False) and c.get("L_far", 0.0) > c.get("L_near", 0.0):
+                c["strip"], c["strip_frac"], c["strip_paint"], c["strip_nvalid"], c["strip_w"] = \
+                    _strip_check(lab[:, :, 0], c, dh, p)
+            if p.get("cwp_enable", False):         # 線の向こうに横断歩道の白線が見える区間の数（confirm_paint で使う）
+                c["cw_paint"], c["cw_start"] = _paint_beyond(lab[:, :, 0], grad, c, dh, p, lab[:, :, 2] - 128.0)
+            # 白線の縁とセットで揃った線は、影の縁でも除かない（shadow_keep_paint。2026-12-03）
+            keep = int(p.get("shadow_keep_paint", 0) or 0)
+            c["shadow_kept"] = bool(keep > 0 and c.get("shadow", False) and int(c.get("cw_paint", -1)) >= keep)
+            if c["shadow_kept"]:
+                c["shadow"] = False
+            if p.get("sig_enable", False):         # 道路端とその先のセット（confirm_sig・sig_exclude で使う。2026-12-02）
+                c["sig_bins"], c["sig_n"], c["sig_d"], c["sig_n2"] = _sig_check(warped, c, dh, p)
+                known = c["sig_n"] >= int(p["sig_min_bins"])
+                c["sig_ok"] = bool(known and c["sig_bins"] >= float(p["sig_frac"]) * c["sig_n"])
+                c["sig_full"] = bool(known and (not p.get("sig_near2") or c["sig_n2"] >= int(p["sig_min_bins"])))
+                c["sig_same"] = bool(p.get("sig_exclude", False) and known and not c["sig_ok"])
             c["paint"] = False
             if p.get("paint_exclude", False):      # 白い塗装（横断歩道・車線の白線）の縁（v0.3.2）
                 la, lb = c.get("L_far", np.nan), c.get("L_near", np.nan)
@@ -670,7 +1136,16 @@ class RoadEdgeDetector(object):
                                  (amax is not None and c["angle"] > float(amax)))
             cands.append(c)
 
+        if p.get("strip_enable", False):    # 石の帯の線として除いた線の、帯の奥の縁も除く
+            _mark_strip_partners(cands, dw, dh)
+        self._sig_img, self._sig_dh = warped, dh     # 選んだ線だけ前後の色味を測るとき用（sig_exclude）
         edge, cw_y, stripes = self._select(cands)
+        if p.get("sig_exclude", False) and p.get("sig_exclude_track", False) and self.track_hint is not None:
+            near = [c for c in cands if c is not edge and abs(c["norm_y"] - self.track_hint) <= 0.03]
+            if near:                                    # いま追っている線も測る（同じ色味なら除く = 弱い線としても追わせない）
+                c = min(near, key=lambda c: abs(c["norm_y"] - self.track_hint))
+                if "sig_ok" not in c:
+                    self._sig_measure(c)
         if p.get("extend_enable", False):   # 表示用: 曲がった・斜めの続きまで延ばした線（pixel_y は変えない）
             for c in cands:
                 if c["ok"] and not c["tactile"] and not c["paint"]:
@@ -681,7 +1156,15 @@ class RoadEdgeDetector(object):
         # 3 番目の値は cands の中の番号（デバッグ画像で、配信している線を描くために使う）
         support = [(c["norm_y"], c["step"], i) for i, c in enumerate(cands)
                    if (cw_y is None or c["norm_y"] > cw_y + p["cw_margin"]) and not c["tactile"] and not c["paint"]
-                   and c["slope_ok"]]
+                   and c["slope_ok"] and not _excluded(c)]
+        # 道路端に選べる線（条件を満たし、除く線でないもの）。線を 2 本以上同時に追う（multi_track）ときに使う（2026-12-02）
+        lines = [(c["norm_y"], c["step"], i) for i, c in enumerate(cands)
+                 if c["ok"] and not c["tactile"] and not c["paint"] and c["slope_ok"] and not _excluded(c)]
+        # ロボットのすぐ前の横断歩道の白線（oncw_*。gate の cross_stop で使う）と、ROI の下の縁（入力画像の座標）
+        on_cw = _paint_underfoot(lab[:, :, 0], grad, lab[:, :, 2] - 128.0, dh, p) if p.get("oncw_enable", False) else None
+        xb = np.linspace(0.0, dw - 1.0, 30)
+        bottom_pts = cv2.perspectiveTransform(np.float32(np.stack([xb, np.full_like(xb, dh - 1.0)], 1))[None], Minv)[0] / s
+        bottom_y = float(np.interp(W0 / 2.0, bottom_pts[:, 0], bottom_pts[:, 1])) / H0
         return {
             "found": edge is not None,
             "pixel_y": edge["pixel_y"] if edge is not None else None,
@@ -694,17 +1177,49 @@ class RoadEdgeDetector(object):
             "stripes": stripes,           # 見つけた白線 [(上の縁の y, 下の縁の y, ...)]
             "trusted": cw_y is not None and edge is not None,   # 白線の手前の線として選んだか
             "support": support,
+            "lines": lines,               # 道路端に選べる線 [(normalized_y, 段差の強さ, cands の番号), ...]（2026-12-02）
+            "on_crosswalk": on_cw,        # ロボットのすぐ前に横断歩道の白線が見える帯の数（oncw_enable のときだけ。それ以外は None）
+            "bottom_y": bottom_y,         # ROI の下の縁の、画像中央の列での位置（正規化 y）
+            "bottom_pts": bottom_pts,     # ROI の下の縁（入力画像の座標の点列。デバッグ画像用）
         }
 
     def _select(self, cands):
-        """戻り値: (選んだ候補 または None, いちばん手前の白線の下の縁の y または None, 白線のリスト)"""
+        """
+        戻り値: (選んだ候補 または None, いちばん手前の白線の下の縁の y または None, 白線のリスト)
+        sig_exclude: 選んだ線の前後の色味を調べ、同じ色味なら除いて選び直す（2026-12-02）
+        """
+        p = self.p
+        res = self._select_once(cands)
+        if not p.get("sig_exclude", False):
+            return res
+        for _ in range(int(p.get("sig_exclude_max", 3))):
+            edge = res[0]
+            if edge is None:
+                return res
+            if "sig_ok" not in edge:                   # まだ測っていない（sig_enable のときは全部測ってある）
+                self._sig_measure(edge)
+            if not edge.get("sig_same", False):
+                return res
+            res = self._select_once(cands)             # 前後の色味が同じ: その線を除いて選び直す
+        return res if not (res[0] is not None and res[0].get("sig_same", False)) else (None, res[1], res[2])
+
+    def _sig_measure(self, c):
+        """線 c の前後の色味を測り、同じ色味なら除く印（sig_same）を付ける（sig_exclude）"""
+        p = self.p
+        c["sig_bins"], c["sig_n"], c["sig_d"], c["sig_n2"] = _sig_check(self._sig_img, c, self._sig_dh, p)
+        known = c["sig_n"] >= int(p["sig_min_bins"])
+        c["sig_ok"] = bool(known and c["sig_bins"] >= float(p["sig_frac"]) * c["sig_n"])
+        c["sig_full"] = bool(known and (not p.get("sig_near2") or c["sig_n2"] >= int(p["sig_min_bins"])))
+        c["sig_same"] = bool(known and not c["sig_ok"])
+
+    def _select_once(self, cands):
         p = self.p
         if p.get("cw_enable", True):
             cw_y, stripes = find_crosswalk(cands, p)
             if cw_y is not None:
                 return self._select_before_crosswalk(cands, cw_y, stripes), cw_y, stripes
         ok = [c for c in cands if c["ok"] and not c.get("tactile", False) and not c.get("paint", False)
-              and c.get("slope_ok", True)]
+              and c.get("slope_ok", True) and not _excluded(c)]
         if not ok:
             return None, None, []
         strongest = max(c["step"] for c in ok)
@@ -726,7 +1241,7 @@ class RoadEdgeDetector(object):
         for c in cands:
             y = c["norm_y"]
             if (not (cw_y + p["cw_margin"] < y <= cw_y + p["cw_search"]) or c.get("tactile", False)
-                    or c.get("paint", False) or not c.get("slope_ok", True)):
+                    or c.get("paint", False) or not c.get("slope_ok", True) or _excluded(c)):
                 continue
             la, lb = c.get("L_far", np.nan), c.get("L_near", np.nan)
             if np.isfinite(la) and np.isfinite(lb) and lb - la >= p["cw_dL"] and abs(lb - paint) <= p["cw_dLsame"]:
@@ -769,7 +1284,11 @@ class EdgeTracker(object):
 
     def __init__(self, count_th=3, max_jump=0.06, max_miss=2, gate=0.03, support_step=1.0, far_switch=0.03,
                  exit_y=0.93, exit_band=0.12, exit_vscale=0.7, pending_gate=0.02, pending_step=2.0, pending_max=5,
-                 last_gate=0.02, support_up=0.012):
+                 last_gate=0.02, support_up=0.012, multi=False, multi_max=2, multi_paint=3):
+        # multi / multi_max / multi_paint: 線を 2 本以上同時に追う（2026-12-02。RoadEdgePipeline が使う。このクラスの動きは変えない）
+        self.multi = bool(multi)
+        self.multi_max = max(0, int(multi_max))
+        self.multi_paint = max(1, int(multi_paint))
         self.count_th = max(1, int(count_th))
         self.max_jump = float(max_jump)
         self.max_miss = max(0, int(max_miss))

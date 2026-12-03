@@ -1,0 +1,4 @@
+# Travel after a confirmed detection, measured using odometry.
+approach_distance: 0.50  # m
+approach_speed: 0.20     # m/s, upper limit on planner commands
+once_per_target: true

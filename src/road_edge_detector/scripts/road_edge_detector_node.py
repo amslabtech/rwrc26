@@ -54,7 +54,9 @@ except ImportError:  # catkin build 前でも動くように、パッケージ�
 
 # 検知・連続検出・絞り込みに使うパラメータの名前（c2.yaml と同じ。~ 以下から読む）
 GATE_PARAM_KEYS = ("use_target_gate", "targets", "target_before", "target_after", "pass_y", "pass_jump",
-                   "pass_arm_before", "pass_from", "acq_y", "reacq_back", "reacq_fwd", "pub_min_y")
+                   "pass_arm_before", "pass_from", "acq_y", "reacq_back", "reacq_fwd", "pub_min_y",
+                   "reacq_track", "reacq_rate", "reacq_time", "reacq_track_after", "reenter_back", "confirm_paint",
+                   "cross_stop", "cross_frames", "cross_publish", "cross_pub_time", "confirm_sig")
 
 NAN = float("nan")
 
@@ -217,6 +219,10 @@ class RoadEdgeDetectorNode(object):
                 self.prev_target = gate.name
 
         stamp = msg.header.stamp.to_sec()
+        if o.cross == "publish" and not self.prev_confirmed:
+            rospy.loginfo("[road_edge] 横断歩道に入りました（道路端をまだ配信していないので、ROI の下の縁を道路端として配信します）")
+        elif o.cross == "stop":
+            rospy.loginfo("[road_edge] 横断歩道に入りました（道路端 %s を通過にします）", o.target)
         if confirmed and not self.prev_confirmed:
             rospy.loginfo("[road_edge] 道路端を検知: normalized_y=%.3f pixel_y=%.0f (stamp %.3f)", ny, py, stamp)
         elif self.prev_confirmed and not confirmed:
@@ -231,6 +237,8 @@ class RoadEdgeDetectorNode(object):
                                             gate.state if gate.name else "")
                 if o.near_ignored:
                     status += " (near line ignored)"
+                if o.cross:
+                    status += " (on crosswalk: %s)" % o.cross
             tr = self.pipe.tracker
             canvas = draw_debug(img, res, status=status, confirmed=confirmed, count=tr.count,
                                 proc_ms=proc_ms, orig_height=orig_size[1], max_width=self.debug_width,

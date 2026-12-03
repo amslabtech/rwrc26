@@ -1,6 +1,9 @@
 <launch>
   <!-- Robot drivers/TF and the GPU model server must already be running. -->
   <arg name="image_topic" default="/usb_cam/image_raw"/>
+  <arg name="approach" default=""/>
+  <arg name="approach_speed" default=""/>
+  <arg name="approach_distance" default=""/>
   <arg name="enable_white_line_stop" default="false"/>
   <arg name="queue_slow_distance" default=""/>
   <arg name="queue_stop_distance" default=""/>
@@ -17,7 +20,7 @@
   <arg name="white_line_release_mode" default="$(arg road_edge_release_mode)"/>
   <arg name="road_edge_joy_topic" default="/joy"/>
   <arg name="road_edge_joy_start_button" default=""/>
-  <arg name="once_per_target" default="false"/>
+  <arg name="once_per_target" default=""/>
   <arg name="road_edge_config" default="$(find road_edge_detector)/config/c2.yaml" if="$(arg road_edge)"/>
   <include if="$(arg road_edge)" file="$(find road_edge_detector)/launch/road_edge_detector.launch">
     <arg name="image_topic" value="$(arg image_topic)/compressed"/>
@@ -169,10 +172,15 @@
     <remap from="~yield" to="/stop_line_stop/queue_yield"/>
   </node>
   <node if="$(arg road_edge_stop)" pkg="rwrc26_bringup" type="road_edge_stop.py" name="road_edge_stop" required="true">
+    <rosparam command="load" file="$(find road_edge_detector)/config/approach.yaml"/>
+    <param name="approach" type="bool" value="$(eval arg('road_edge_target_gate') and (arg('approach') == '' or arg('approach')))"/>
+    <param if="$(eval arg('approach_speed') != '')" name="approach_speed" type="double" value="$(arg approach_speed)"/>
+    <param if="$(eval arg('approach_distance') != '')" name="approach_distance" type="double" value="$(arg approach_distance)"/>
+    <remap from="~odom" to="$(arg odom_topic)"/>
     <param name="release_mode" type="str" value="$(eval arg('road_edge_release_mode') if arg('road_edge_release_mode') != '' else 'joy')"/>
     <param name="joy_topic" type="str" value="$(arg road_edge_joy_topic)"/>
     <param name="joy_start_button" type="int" value="$(eval arg('road_edge_joy_start_button') if arg('road_edge_joy_start_button') != '' else 1)"/>
-    <param name="once_per_target" type="bool" value="$(eval arg('once_per_target') and arg('road_edge_target_gate'))"/>
+    <param if="$(eval not arg('road_edge_target_gate') or arg('once_per_target') != '')" name="once_per_target" type="bool" value="$(eval arg('road_edge_target_gate') and arg('once_per_target'))"/>
     <remap from="~output" to="$(arg cmd_vel_topic)"/>
   </node>
   <arg name="fusion_mode" default="layers"/>
