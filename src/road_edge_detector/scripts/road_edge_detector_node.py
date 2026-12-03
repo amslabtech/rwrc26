@@ -56,7 +56,7 @@ except ImportError:  # catkin build 前でも動くように、パッケージ�
 GATE_PARAM_KEYS = ("use_target_gate", "targets", "target_before", "target_after", "pass_y", "pass_jump",
                    "pass_arm_before", "pass_from", "acq_y", "reacq_back", "reacq_fwd", "pub_min_y",
                    "reacq_track", "reacq_rate", "reacq_time", "reacq_track_after", "reenter_back", "confirm_paint",
-                   "cross_stop", "cross_frames", "cross_publish", "cross_pub_time")
+                   "cross_stop", "cross_frames", "cross_publish", "cross_pub_time", "confirm_sig")
 
 NAN = float("nan")
 

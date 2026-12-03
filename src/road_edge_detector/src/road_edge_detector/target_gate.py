@@ -50,8 +50,8 @@
 
 GATE_KEYS = ("pass_y", "pass_jump", "pass_from", "arm_before", "acq_y", "reacq_back", "reacq_fwd", "pub_min_y",
              "reacq_track", "reacq_rate", "reacq_time", "reacq_track_after", "confirm_paint", "cross_stop",
-             "cross_frames", "cross_publish", "cross_pub_time")
-INT_KEYS = ("arm_before", "reacq_track_after", "confirm_paint", "cross_stop", "cross_frames")
+             "cross_frames", "cross_publish", "cross_pub_time", "confirm_sig")
+INT_KEYS = ("arm_before", "reacq_track_after", "confirm_paint", "cross_stop", "cross_frames", "confirm_sig")
 BOOL_KEYS = ("reacq_track", "cross_publish")
 
 
@@ -59,7 +59,7 @@ class TargetGate(object):
     def __init__(self, targets, before=3, after=4, pass_y=0.90, pass_jump=0.15, arm_before=1, rearm_back=8,
                  pass_from=0.80, acq_y=0.75, reacq_back=0.03, reacq_fwd=0.08, pub_min_y=0.655,
                  reacq_track=False, reacq_rate=0.0, reacq_time=3.0, reacq_track_after=0, reenter_back=False,
-                 confirm_paint=0, cross_stop=0, cross_frames=2, cross_publish=False, cross_pub_time=0.0):
+                 confirm_paint=0, cross_stop=0, cross_frames=2, cross_publish=False, cross_pub_time=0.0, confirm_sig=0):
         """
         targets: [{"name": "E01", "node": 159, ("before": 3, "after": 3, "gate": {...}, "detector": {...},
                    "tracker": {...})}, ...]
@@ -70,7 +70,7 @@ class TargetGate(object):
                         reacq_rate=float(reacq_rate), reacq_time=float(reacq_time),
                         reacq_track_after=int(reacq_track_after), confirm_paint=int(confirm_paint),
                         cross_stop=int(cross_stop), cross_frames=int(cross_frames), cross_publish=bool(cross_publish),
-                        cross_pub_time=float(cross_pub_time))
+                        cross_pub_time=float(cross_pub_time), confirm_sig=int(confirm_sig))
         self.targets = []
         for k, t in enumerate(targets):
             gp = dict(defaults)
@@ -116,6 +116,7 @@ class TargetGate(object):
         self._fb_t0 = None          # 代わりの配信を始めた時刻（cross_publish）
         self._fb_n = 0              # 代わりの配信をしたフレームの数（時刻が分からないとき用）
         self._fb_y = None           # 代わりに配信する位置
+        self._sig_min = (None, None)  # 色味で止めていた線の番号と、その間のいちばん向こうの位置（confirm_sig、2026-12-02）
 
     # ------------------------------------------------------------------
     def set_node(self, node):
@@ -165,9 +166,10 @@ class TargetGate(object):
             self._cross_n = 0
             self._fb_t0 = None
             self._fb_n = 0
+            self._sig_min = (None, None)
         return new
 
-    def end_frame(self, confirmed, y, track_id=None, y0=None, stamp=None, paint=None, oncw=None, bottom_y=None):
+    def end_frame(self, confirmed, y, track_id=None, y0=None, stamp=None, paint=None, oncw=None, bottom_y=None, sig=None):
         """
         連続検出の更新の後に呼ぶ。戻り値: (出すか, 位置)
         track_id, y0: EdgeTracker の track_id と y0（追っている線の番号と、最初に見つけた位置）。
@@ -176,10 +178,12 @@ class TargetGate(object):
         paint: 追っている線の向こうに横断歩道の白線が見えた区間の数（confirm_paint で使う。None = 分からない）
         oncw: ロボットのすぐ前に横断歩道の白線が見える帯の数（検知器の on_crosswalk。cross_stop で使う。None = 調べていない）
         bottom_y: ROI の下の縁の位置（検知器の bottom_y。cross_publish の配信に使う。None なら 1.0）
+        sig: 追っている線の前後の色味が違うか（検知器の sig_ok。confirm_sig で使う。None = 分からない。2026-12-02）
         通過の判定は、確定していた線を見失った（または大きく向こうへ跳んだ）そのフレームで行う
         """
         self.blocked = False
         self.unconfirmed = False
+        self.unconf_why = ""             # 配信しなかった理由（paint = 白線が見えない / sig = 前後の色味が同じ・分からない）
         self.cross = ""
         if self.node is None or self.cur is None or self.passed:
             return False, None
@@ -211,9 +215,21 @@ class TargetGate(object):
                 return False, None
             if g["confirm_paint"] > 0 and (paint is None or paint < g["confirm_paint"]):
                 self.unconfirmed = True  # 向こうに横断歩道の白線が見えない線は出さない（見失ったことにはしない）
+                self.unconf_why = "paint"
                 if track_id is not None and track_id == self._pub_tid:
                     self.last_y = float(y)   # 出したことのある同じ線なら、通過の判断に使う位置だけ進める
                 return False, None
+            if g["confirm_sig"] > 0 and not sig:
+                self.unconfirmed = True  # 道路端とその先のセット（前後の色味が違う線）でなければ出さない（2026-12-02）
+                self.unconf_why = "sig"
+                if track_id is not None and track_id == self._pub_tid:
+                    self.last_y = float(y)
+                if track_id is not None:     # 止めていた間の位置も、後でこの線を出したときの通過の判断（pass_from）に使う
+                    self._sig_min = (track_id, min(float(y), self._sig_min[1]) if self._sig_min[0] == track_id else float(y))
+                return False, None
+            if track_id is not None and self._sig_min[0] == track_id:
+                self.min_y = self._sig_min[1] if self.min_y is None else min(self.min_y, self._sig_min[1])
+                self._sig_min = (None, None)
             self._pub_tid = track_id
             self.last_y = float(y)
             self.last_pub_y = float(y)

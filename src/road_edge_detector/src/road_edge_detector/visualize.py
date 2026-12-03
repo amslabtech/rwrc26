@@ -10,10 +10,13 @@ road_edge_detector.visualize
       マゼンタの短い横線（両端に縦線）= 配信している位置（画像中央の列での pixel_y）
       水色の点線 = 横断歩道の白線のいちばん手前の縁（v0.2。これより向こうの線は道路端にしない）
       白の細線 = 歩道を横切る石の帯の線として除いた線（strip_*。2026-12-01。使うときだけ）
+      青の細線 = 影の縁として除いた線（shadow_*。2026-12-02。使うときだけ）
+      黄色の細線 = 線の向こうも手前と同じ路面として除いた線（surf_*。2026-12-02。使うときだけ）
+      オレンジの細線 = 前後の色味が同じとして除いた線（sig_exclude。2026-12-02。使うときだけ）
   右: 射影変換後の画像（既存ノードのデバッグ画像に相当）
       灰色 = LSD の線分 / 水色 = 条件を満たした候補 / オレンジ = 満たさなかった候補
       黄色 = 点字ブロックの縁として除いた候補（v0.3.1）
-      白 = 歩道を横切る石の帯の線として除いた候補（strip_*。2026-12-01）
+      白 = 歩道を横切る石の帯の線として除いた候補（strip_*。2026-12-01）/ 青 = 影の縁（shadow_*）/ 紫 = 向こうも同じ路面（surf_*）
       赤 = 選ばれた道路端 / 数字 = 段差の強さ
   上: 状態（CONFIRMED = 連続検出で確定 / raw = このフレームだけ検知 / none = 検知なし）
 """
@@ -77,9 +80,12 @@ def draw_debug(img, res, status="", confirmed=False, count=0, proc_ms=None, orig
     if show_y is not None and confirmed and track_pts is not None:
         # マゼンタの太線: 配信している道路端の線全体（赤より先に太く描くので、重なると赤の縁取りになる）
         cv2.polylines(left, [np.int32(track_pts * f)], False, (255, 0, 255), 9 * k)
-    for c in res.get("cands", []):   # 白の細線: 歩道を横切る石の帯の線として除いた線（strip_*）
-        if c.get("strip"):
-            cv2.polylines(left, [np.int32(c["pts"] * f)], False, (255, 255, 255), 2 * k)
+    for c in res.get("cands", []):   # 除いた線: 白 = 石の帯（strip_*）/ 青 = 影の縁（shadow_*）/ 黄色 = 向こうも同じ路面（surf_*）
+        col = (255, 255, 255) if c.get("strip") else ((255, 64, 0) if c.get("shadow") else
+                                                     ((0, 255, 255) if c.get("surf_same") else
+                                                      ((0, 140, 255) if c.get("sig_same") else None)))
+        if col is not None:
+            cv2.polylines(left, [np.int32(c["pts"] * f)], False, col, 2 * k)
     if res["found"]:     # 赤: このフレームで見つけた道路端
         cv2.polylines(left, [np.int32(res["edge_pts"] * f)], False, (0, 0, 255), 3 * k)
     if show_y is not None:   # マゼンタの短い横線: 配信している位置（画像中央の列）
@@ -94,8 +100,8 @@ def draw_debug(img, res, status="", confirmed=False, count=0, proc_ms=None, orig
     for c in res["cands"]:
         xs = np.linspace(c["x0"], c["x1"], 40)
         ys = np.polyval(c["coef"], xs)
-        col = (255, 255, 255) if c.get("strip") else (
-            (0, 230, 230) if c.get("tactile") else ((255, 255, 0) if c["ok"] else (0, 165, 255)))
+        col = (255, 255, 255) if c.get("strip") else ((255, 64, 0) if c.get("shadow") else ((200, 0, 160) if c.get("surf_same") else (
+            (0, 230, 230) if c.get("tactile") else ((255, 255, 0) if c["ok"] else (0, 165, 255)))))
         cv2.polylines(tr, [np.int32(np.stack([xs, ys], 1))], False, col, 2)
         cv2.putText(tr, "%.1f" % c["step"], (int(c["x0"]) + 2, max(10, int(ys[0]) - 3)),
                     FONT, 0.4, col, 1, cv2.LINE_AA)
