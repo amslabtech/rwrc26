@@ -64,6 +64,27 @@ class RoadEdgeStopTest(unittest.TestCase):
             self.assertIsNone(self.node.queue_target)
             self.assertEqual(self.output_speed(), .2)
 
+    def test_detection_stop_disabled_keeps_queue_and_holds_only_on_miss(self):
+        for advance in (0., 1.):
+            with self.subTest(advance=advance):
+                config = {"~once_per_target": True, "~queue_sections": [[8, 9], [12, 13]],
+                          "~stop_line_stop_on_detection": False, "~white_line_advance_distance": advance}
+                self.ros.get_param.side_effect = config.get
+                self.node = stop.RoadEdgeStop()
+                def status(node, target=None, detected=False):
+                    self.node.observe_target(String(data=json.dumps(
+                        dict(node=node, target=target, detected=detected))))
+                status(8)
+                status(9, 9, True)
+                self.node.queue_command(self.move)
+                self.assertEqual(self.node.output.publish.call_args.args[0].linear.x, .2)
+                status(10)
+                self.assertIsNone(self.node.queue_target)
+                self.assertFalse(self.node.held)
+                status(12)
+                status(14)
+                self.assertTrue(self.node.held)
+
     def test_queue_yield_passes_the_planner_command(self):
         config = {"~once_per_target": True, "~queue_sections": [[309, 310]]}
         self.ros.get_param.side_effect = lambda name, default: config.get(name, default)

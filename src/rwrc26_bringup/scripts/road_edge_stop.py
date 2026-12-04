@@ -41,6 +41,10 @@ class RoadEdgeStop:
         self.hold_if_passed = rospy.get_param("~stop_line_hold_if_passed", config.get("stop_line_hold_if_passed", True))
         if type(self.hold_if_passed) is not bool:
             raise ValueError("stop_line_hold_if_passed must be true or false")
+        self.stop_on_detection = rospy.get_param("~stop_line_stop_on_detection", config.get("stop_line_stop_on_detection", True))
+        if type(self.stop_on_detection) is not bool:
+            raise ValueError("stop_line_stop_on_detection must be true or false")
+        self.queue_line_confirmed = False
         self.queue_target = None
         self.queue_yield = False  # queue_zone: let the planner's command through (stuck too long)
         self.last_queue_command = float("-inf")
@@ -130,21 +134,24 @@ class RoadEdgeStop:
                 if self.queue_target is None:
                     for start, end in self.queue_sections:
                         if start <= node <= end and end not in self.released_targets:
+                            self.queue_line_confirmed = False
                             self.queue_target = end
                             self.queue_yield = False
                             self.output.publish(Twist())
                             self.last_queue_command = float("-inf")
                             self.queue_mode.publish(True)
                             break
-                elif node > self.queue_target + self.node_after and not self.held and self.active_target is None:
-                    if self.hold_if_passed:
+                if detected and target == self.queue_target:
+                    self.queue_line_confirmed = True
+                if (self.queue_target is not None and node > self.queue_target + self.node_after
+                        and not self.held and self.active_target is None):
+                    if self.hold_if_passed and (self.stop_on_detection or not self.queue_line_confirmed):
                         self.held_target = self.queue_target
                         self.held = True
                         self.output.publish(Twist())
                         rospy.logwarn("Passed stop-line node %s without confirmation; holding", self.queue_target)
-                    else:  # stop_line_hold_if_passed false: no stop; end the section as a release would
-                        rospy.logwarn("Passed stop-line node %s without confirmation; not stopping "
-                                      "(stop_line_hold_if_passed false)", self.queue_target)
+                    else:
+                        rospy.loginfo("Ending queue section at stop-line node %s", self.queue_target)
                         if self.once or not self.approach:
                             self.released_targets.add(self.queue_target)
                         self.queue_target = None
@@ -196,7 +203,7 @@ class RoadEdgeStop:
     def update_approach(self, status, detected, target):
         now = time.monotonic()
         self.observed_target = target
-        self.detected = detected and target not in self.released_targets
+        self.detected = self.stop_on_detection and detected and target not in self.released_targets
         if self.active_target is not None and not self.fresh():
             self.latch("observation timeout")
         self.last_observation = now
@@ -226,7 +233,7 @@ class RoadEdgeStop:
         with self.lock:
             self.last_observation = time.monotonic()
             self.observed_target = target
-            self.detected = detected and target not in self.released_targets
+            self.detected = self.stop_on_detection and detected and target not in self.released_targets
             if self.detected:
                 if not self.held:
                     self.held_target = target
