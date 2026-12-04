@@ -58,6 +58,9 @@ class NavigationLaunchTest(unittest.TestCase):
         self.assertIs(params['/placenav_runner/remote_navigation'], True)
         self.assertEqual(params['/placenav_runner/remote_role'], 'waypoint')
         self.assertIs(params['/placenav_runner/heading_align'], True)
+        self.assertEqual(params['/placenav_runner/wp_gamma'], 1.0)
+        config = load_config_default([(str(LAUNCH), ['wp_gamma:=0.5'])], 11311, verbose=False)
+        self.assertEqual(config.params['/placenav_runner/wp_gamma'].value, 0.5)
         config, _ = self.load()
         self.assertEqual(sum(n.name == 'local_goal_visualizer' for n in config.nodes), 1)
         for launch in [LAUNCH, ROOT/'launch/navigation_debug.launch']:

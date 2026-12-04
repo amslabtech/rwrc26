@@ -3,12 +3,24 @@ import math
 from pathlib import Path
 import sys
 
+import numpy as np
 import torch
 from torch import nn
 
 VISUALNAV_REV = "dca79815b704e5aa9c6bdc3082351f9e3b2848c2"
 DIFFUSION_REV = "5ba07ac6661db573af695b419a7947ecb704690f"
 OMNIVLA_REV = "5182600cb4a9ee07684e17cdd2a6cbafc56b8a68"
+
+
+def with_gamma(transform, gamma):
+    """Apply out = 255 * (in / 255) ** gamma to a uint8 RGB image, then transform. gamma 1 returns transform."""
+    if gamma == 1.0:
+        return transform
+    lut = np.round(255.0 * (np.arange(256) / 255.0) ** gamma).astype(np.uint8)
+
+    def apply(image):
+        return transform(lut[np.asarray(image, dtype=np.uint8)])
+    return apply
 
 
 def waypoint_transform(image_size):

@@ -90,6 +90,9 @@ class PlaceNavNode:
             from placenav.waypoint_backends import waypoint_transform
             self._image_transform = waypoint_transform(args.img_size)
         self._vpr_transform = self._image_transform
+        # Waypoint model only: VPR keeps the plain images (and its own transform when a VPR model is set up).
+        from placenav.waypoint_backends import with_gamma
+        self._image_transform = with_gamma(self._image_transform, args.wp_gamma)
 
         # Load the topological map
         self._load_topomap(args.topomap_base_dir, args.topomap_dir)

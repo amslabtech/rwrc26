@@ -78,6 +78,12 @@ def navigation_command(params):
         if str(params.get('wp_model', 'nomad')) != 'omnivla_edge' or not params.get('local_pose', False):
             raise ValueError('wp_goal_pose requires wp_model omnivla_edge and local_pose')
         command.append('--wp-goal-pose')
+    gamma = params.get('wp_gamma', 1.0)
+    if isinstance(gamma, bool) or not isinstance(gamma, (int, float)) or not math.isfinite(gamma) or gamma <= 0:
+        raise ValueError('wp_gamma must be a positive number')
+    if float(gamma) != 1.0:
+        # Only when set, so the default works with checkouts (e.g. the Xavier's) that lack --wp-gamma.
+        command += ['--wp-gamma', str(float(gamma))]
     heading = str(params.get('heading_correction', 'none'))
     if not heading or any(c.isspace() for c in heading):
         raise ValueError('heading_correction must be none or an estimator name')

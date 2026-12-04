@@ -51,6 +51,9 @@
   <arg name="local_pose_reset" default=""/>
   <!-- Experimental, wp_model:=omnivla_edge with local_pose: also feed the relative subgoal pose. -->
   <arg name="wp_goal_pose" default="false"/>
+  <!-- Gamma for the waypoint model inputs (camera and goal images); 0.5 suppresses shadow/shade spikes
+       in offline tests. 1.0 = off. VPR images are not changed. -->
+  <arg name="wp_gamma" default="1.0"/>
   <!-- Heading measurement at subgoal switches for local_pose: none or an estimator name
        (placenav/heading_correction.py, e.g. sift_shift). Empty camera_hfov_deg = robot config. -->
   <arg name="heading_correction" default="none"/>
@@ -315,6 +318,7 @@
     <param name="local_pose" value="$(arg local_pose)" type="bool"/>
     <param if="$(eval arg('local_pose_reset') != '')" name="local_pose_reset" value="$(arg local_pose_reset)" type="bool"/>
     <param name="wp_goal_pose" value="$(arg wp_goal_pose)" type="bool"/>
+    <param name="wp_gamma" value="$(arg wp_gamma)" type="double"/>
     <param name="heading_correction" value="$(arg heading_correction)"/>
     <param if="$(eval arg('camera_hfov_deg') != '')" name="camera_hfov_deg" value="$(arg camera_hfov_deg)" type="double"/>
     <param name="subgoal_update" value="$(arg subgoal_update)"/>
