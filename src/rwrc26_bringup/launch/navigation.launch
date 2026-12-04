@@ -66,8 +66,8 @@
   <!-- Experimental: advance a subgoal only after the camera faces the node heading; rotates in place
        when |dpsi| > start (SuperPoint+LightGlue; needs requirements-heading-align.txt and an arrival subgoal_update). -->
   <arg name="heading_align" default="true"/>
-  <arg name="heading_align_start_deg" default=""/>
-  <arg name="heading_align_done_deg" default=""/>
+  <arg name="heading_align_start_deg" default="10"/>
+  <arg name="heading_align_done_deg" default="6"/>
   <arg name="heading_align_approach_distance" default=""/>
   <arg name="heading_align_resize" default="1280"/>
   <arg name="heading_align_max_keypoints" default="2048"/>
