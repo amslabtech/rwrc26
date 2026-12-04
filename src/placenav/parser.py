@@ -162,6 +162,10 @@ def parse_args():
                         help='Experimental, OmniVLA-edge only: also feed the --local-pose relative '
                              'subgoal pose (upstream modality 5, pose and image). Falls back to the '
                              'image-only goal while the local pose is not valid')
+    parser.add_argument('--wp-gamma', type=positive_float, default=1.0,
+                        help='Gamma for the waypoint model inputs (camera frames and topomap goal images), '
+                             'applied before resizing; < 1 brightens shade so cast shadows look weaker. '
+                             'VPR inputs are unchanged. Default 1 (off)')
     parser.add_argument('--heading-correction', default='none',
                         help='Measure the heading at subgoal switches and set the --local-pose heading: '
                              "'none' (default) or an estimator from placenav.heading_correction "

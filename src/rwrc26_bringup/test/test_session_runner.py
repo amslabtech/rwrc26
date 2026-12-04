@@ -114,6 +114,29 @@ PY
             with patch.object(sys, 'argv', ['navigate.py'] + argv + invalid), self.assertRaises(SystemExit):
                 parser.parse_args()
 
+    def test_wp_gamma_reaches_parser_only_when_set(self):
+        directory = Path(os.environ.get('PLACENAV_TEST_SRC', Path(__file__).resolve().parents[2]))
+        spec = importlib.util.spec_from_file_location('selected_placenav_parser_gamma', directory/'placenav/parser.py')
+        parser = importlib.util.module_from_spec(spec); spec.loader.exec_module(parser)
+        base = dict(placenav_src=str(directory), topomap_dir='route', wp_model='omnivla_edge')
+        required = ['--robot', 'whill', '--robot-config-path', 'robots.yaml',
+                    '--model-config-path', 'models.yaml', '--topomap-base-dir', 'maps',
+                    '--model-weight-dir', 'weights']
+        for gamma, expected in ((None, 1.0), (1.0, 1.0), (0.5, 0.5), (1, 1.0)):
+            with self.subTest(gamma=gamma):
+                params = dict(base) if gamma is None else dict(base, wp_gamma=gamma)
+                command, _ = runner.navigation_command(params)
+                # The default adds nothing, so older checkouts without --wp-gamma keep working.
+                self.assertEqual('--wp-gamma' in command, expected != 1.0)
+                with patch.object(sys, 'argv', ['navigate.py']+required+command[2:]):
+                    self.assertEqual(parser.parse_args().wp_gamma, expected)
+        for invalid in (0, -0.5, float('nan'), float('inf'), True, '0.5'):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                runner.navigation_command(dict(base, wp_gamma=invalid))
+        with patch.object(sys, 'argv', ['navigate.py']+required+['--topomap-dir', 'route', '--wp-gamma', '0']), \
+                patch('sys.stderr'), self.assertRaises(SystemExit):
+            parser.parse_args()
+
     def test_wp_goal_pose_reaches_parser_and_requires_omnivla_with_local_pose(self):
         directory = Path(os.environ.get('PLACENAV_TEST_SRC', Path(__file__).resolve().parents[2]))
         spec = importlib.util.spec_from_file_location('selected_placenav_parser_goal_pose', directory/'placenav/parser.py')
