@@ -10,6 +10,12 @@ turning toward the recorded heading of the current subgoal node (heading_align's
 image heading), and stops behind whatever is in its lane. After stuck_time s
 without moving forward it sets ~yield, so stop_line_stop passes TEB's command
 (the normal navigation) again until the subgoal advances.
+
+Crosswalk mode (the crosswalk_zone instance in navigation.launch): with ~sections
+or ~sections_param, the node enters and leaves the sections itself by the subgoal
+number (a < subgoal <= b), and with ~mux it sits in the command chain: it forwards
+~input (TEB) to ~output outside the sections and while yielding, and replaces it
+with its own command inside them. config/crosswalk_zone.yaml turns the gap off.
 Parameters: config/queue_zone.yaml. See placenav/queue_zone.py for the method.
 """
 import json
@@ -70,6 +76,14 @@ class QueueZoneNode:
         config = qz.QueueConfig(**{k: type(v)(p(k, v)) for k, v in vars(qz.QueueConfig()).items()})
         self.gap_config = qz.GapConfig(**{k: type(v)(p('gap/' + k, v)) for k, v in vars(qz.GapConfig()).items()})
         self.controller = qz.QueueZoneController(self.node_poses[:, 2], config)
+        self.sections = self.load_sections(p)
+        self.section = None
+        self.label = 'Queue section' if self.sections is None else 'Crosswalk section'
+        self.mux = bool(p('mux', False))
+        if self.sections is not None:
+            for a, b in self.sections:
+                if b >= len(self.node_poses):
+                    raise ValueError('%s %s-%s is beyond the last node %d' % (self.label, a, b, len(self.node_poses) - 1))
         self.odom_frame = p('odom_frame', 'odom')
         self.base_frame = p('base_frame', 'base_link')
         self.localization_timeout = float(p('localization_timeout', 1.5))
@@ -93,8 +107,11 @@ class QueueZoneNode:
         self.publish_yield(False)
 
         from placenav_viz_msgs.msg import HeadingAlign, LocalGoalPose, LocalizationDiagnostics
-        active_topic = p('queue_active_topic', '/stop_line_stop/queue_active')
-        rospy.Subscriber(active_topic, Bool, self.on_queue_active, queue_size=1)
+        if self.sections is None:
+            active_topic = p('queue_active_topic', '/stop_line_stop/queue_active')
+            rospy.Subscriber(active_topic, Bool, self.on_queue_active, queue_size=1)
+        if self.mux:
+            rospy.Subscriber('~input', Twist, self.on_input, queue_size=1)
         rospy.Subscriber(p('odom_topic', '/odom'), Odometry, self.on_odom, queue_size=1)
         rospy.Subscriber(p('localization_topic', '/toponav/localization_diagnostics'),
                          LocalizationDiagnostics, self.on_localization, queue_size=1)
@@ -102,29 +119,73 @@ class QueueZoneNode:
                          self.on_goal_pose, queue_size=1)
         rospy.Subscriber(p('heading_align_topic', '/toponav/heading_align'), HeadingAlign,
                          self.on_heading, queue_size=1)
-        rospy.Subscriber(p('cloud_topic', '/c2/depth/points'), PointCloud2, self.on_cloud,
-                         queue_size=1, buff_size=2 ** 24)
+        if config.use_gap:
+            rospy.Subscriber(p('cloud_topic', '/c2/depth/points'), PointCloud2, self.on_cloud,
+                             queue_size=1, buff_size=2 ** 24)
         rospy.Timer(rospy.Duration(1. / float(p('rate', 15.0))), self.tick)
-        rospy.loginfo('Queue zone: waiting for the queue mode on %s', active_topic)
+        if self.sections is None:
+            rospy.loginfo('Queue zone: waiting for the queue mode on %s', active_topic)
+        else:
+            rospy.loginfo('Crosswalk zone: sections %s (from node a to node b), gap %s, %s',
+                          self.sections or 'none', 'on' if config.use_gap else 'off',
+                          'in the command chain' if self.mux else 'output only')
+
+    def load_sections(self, p):
+        """Crosswalk mode: [[a, b], ...] from ~sections, or ~sections_param[map_name] (placenav.yaml).
+
+        None: the queue mode, entered and left by stop_line_stop's queue_active.
+        """
+        if rospy.has_param('~sections'):
+            sections = rospy.get_param('~sections')
+        elif rospy.has_param('~sections_param'):
+            table = rospy.get_param(p('sections_param', ''), {}) or {}
+            if not isinstance(table, dict):
+                raise ValueError('%s must map map names to [[a, b], ...]' % p('sections_param', ''))
+            sections = table.get(str(p('map_name', '')), [])
+        else:
+            return None
+        return self.qz.parse_sections(sections)
 
     # ------------------------------------------------------------ inputs
     def on_queue_active(self, message):
         with self.lock:
-            controller = self.controller
-            if message.data and controller.state != 'ACTIVE':
-                controller.activate(self.speed)
-                heading = self.image_heading
-                if heading is not None and rospy.get_time() - heading[0] <= self.heading_max_age:
-                    controller.set_reference(heading[2], heading[1], 'image')
-                self.last_tick = None
-                rospy.loginfo('Queue section entered at subgoal %s (heading %s)', controller.subgoal,
-                              controller.reference[3] if controller.reference else 'none yet')
-            elif not message.data and controller.state == 'ACTIVE':
-                controller.deactivate()
-                self.publish_yield(False)
-                self.publish_status(None)
-                self.last_reason = None
-                rospy.loginfo('Queue section left')
+            if message.data:
+                self.enter()
+            else:
+                self.leave()
+
+    def enter(self):
+        controller = self.controller
+        if controller.state == 'ACTIVE':
+            return
+        controller.activate(self.speed)
+        heading = self.image_heading
+        if heading is not None and rospy.get_time() - heading[0] <= self.heading_max_age:
+            controller.set_reference(heading[2], heading[1], 'image')
+        self.last_tick = None
+        rospy.loginfo('%s %s entered at subgoal %s (heading %s)', self.label, self.section or '',
+                      controller.subgoal, controller.reference[3] if controller.reference else 'none yet')
+
+    def leave(self):
+        controller = self.controller
+        if controller.state != 'ACTIVE':
+            return
+        controller.deactivate()
+        self.publish_yield(False)
+        self.publish_status(None)
+        self.last_reason = None
+        rospy.loginfo('%s left at subgoal %s', self.label, controller.subgoal)
+
+    def driving(self):
+        """This node's command replaces the planner's (in a section and not yielding)."""
+        return self.controller.state == 'ACTIVE' and not self.controller.yielding
+
+    def on_input(self, message):
+        """Mux: the planner's command passes outside the sections and while yielding."""
+        with self.lock:
+            if self.driving():
+                return
+        self.output.publish(message)
 
     def on_odom(self, message):
         self.speed = message.twist.twist.linear.x
@@ -133,6 +194,13 @@ class QueueZoneNode:
         with self.lock:
             self.last_node_time = rospy.get_time()
             self.controller.update_node(int(message.subgoal_idx))
+            if self.sections is not None:
+                section = self.qz.section_containing(self.sections, self.controller.subgoal)
+                if section != self.section:
+                    self.leave()
+                    self.section = section
+                    if section is not None:
+                        self.enter()
 
     def on_heading(self, message):
         """heading_align image measurement: dpsi = live - node heading at the image time."""
@@ -211,30 +279,31 @@ class QueueZoneNode:
                 controller.last_v = 0.
             else:
                 command = controller.step(robot, now, dt, self.gap_result, gap_age)
-            if command is None:  # yielding: stop_line_stop passes TEB's command until the subgoal advances
+            if command is None:  # yielding: TEB's command passes (stop_line_stop or the mux) until the subgoal advances
                 if self.last_reason != 'NORMAL_NAV':
-                    rospy.loginfo('Queue section: still for %.0f s, normal navigation until subgoal %d',
-                                  controller.config.stuck_time,
+                    rospy.loginfo('%s: still for %.0f s, normal navigation until subgoal %d',
+                                  self.label, controller.config.stuck_time,
                                   controller.yield_from + controller.config.resume_after_nodes)
                 self.last_reason = 'NORMAL_NAV'
                 self.publish_yield(True)
                 self.publish_status(self.qz.Command(float('nan'), float('nan'), 'NORMAL_NAV'), now)
                 return
             if self.last_reason == 'NORMAL_NAV':
-                rospy.loginfo('Queue section: subgoal advanced, queue mode again')
+                rospy.loginfo('%s: subgoal advanced, straight driving again', self.label)
             self.publish_yield(False)
             twist = Twist()
             twist.linear.x, twist.angular.z = command.v, command.w
             self.output.publish(twist)
             if command.reason != self.last_reason:
-                rospy.loginfo('Queue section: %s', command.reason)
+                rospy.loginfo('%s: %s', self.label, command.reason)
             self.last_reason = command.reason
             self.publish_status(command, now)
 
     def publish_status(self, command, now=None):
         c, g = self.controller, self.gap_result
         ref = c.reference
-        status = dict(state=c.state, reason=command.reason if command else None,
+        status = dict(state=c.state, section=list(self.section) if self.section else None,
+                      reason=command.reason if command else None,
                       v=finite_or_none(command.v) if command else None,
                       w=finite_or_none(command.w) if command else None,
                       subgoal=c.subgoal,

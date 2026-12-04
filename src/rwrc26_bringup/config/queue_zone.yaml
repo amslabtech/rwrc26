@@ -26,6 +26,9 @@ gap_timeout: 1.0            # s（画像の時刻から）。車間がこれよ�
 stuck_time: 75.0            # s。前進しない状態がこれだけ続いたら、通常のナビゲーション（OmniVLA + TEB）に任せる
 resume_after_nodes: 1       # サブゴールがこれだけ進んだら待機列モードに戻る（0: その区間では戻らない）
 
+# ---- 車間を使うか ----
+use_gap: true               # false: 車間で止まらない・減速しない（横断歩道区間は crosswalk_zone.yaml で false）
+
 # ---- その他 ----
 localization_timeout: 1.5   # s。現在ノードがこれだけ届かなければ停止
 rate: 15.0                  # Hz。区間内で指令を出す周期

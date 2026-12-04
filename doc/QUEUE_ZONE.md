@@ -93,3 +93,41 @@
   - 原因：numpy の行列計算が多スレッドで動き、負荷の高い PC で車間の計算が 1 回 6 ms → 約 400 ms に遅れていた（点群の半分しか処理できず、車間が古くなった）。さらに、途切れるたびに再発進までの1秒を数え直していた
   - 対策：ノード内で BLAS を1スレッドに固定（launch でも指定）、車間の有効期限を 1.0 秒に、途切れで再発進の待ちを数え直さない
   - その bag を負荷をかけて再生し、全フレームを処理して FOLLOW_SLOW になることを確認した
+
+# 横断歩道区間での走行（crosswalk_zone）
+
+横断歩道の上では OmniVLA + TEB を使わず、待機列区間と同じやり方（記録された各ノードの向きに合わせて前進、
+向きの差が 35° を超えたらその場旋回）で直進する。待機列と違い、**車間では止まらない・減速しない**（深度点群も読まない）。
+
+## 区間の指定
+
+`placenav.yaml`（`placenav_dev*.yaml` も同じ）の `crosswalk_sections` に、地図名（topomap_dir の名前）ごとに
+[横断歩道の手前のノード a, 渡り切ったノード b] を並べる。
+
+    crosswalk_sections:
+      whill_full_route_adaptive_c2_tsukuba_3.5: [[120, 123], [129, 132]]
+
+- ノード a に着いてからノード b に着くまで（a < サブゴール番号 <= b）が区間。a に向かっている間（横断歩道の手前）は通常のナビゲーション
+- 区間は番号順に、重ならないように並べる（隣り合う [120, 123], [123, 126] は可）。地図名がなければ区間なし
+- launch の引数 `crosswalk_sections:=[[120,123]]` で yaml より優先して指定できる
+- `crosswalk_zone:=false` でノードごと外れる（TEB の指令が直接 stop ノードへ行く）
+
+## 指令の流れ
+
+    区間の外：  TEB → /crosswalk_zone/input → crosswalk_zone（そのまま通す）→ (stop_line_stop) → (road_edge_stop) → /local_path/cmd_vel
+    区間の中：         crosswalk_zone（自分の指令。TEB の指令は捨てる）    → (stop_line_stop) → (road_edge_stop) → ...
+
+- crosswalk_zone は queue_zone.py の別インスタンス。設定は `queue_zone.yaml` を読んだ後に `crosswalk_zone.yaml` で上書きする（`use_gap: false` のみ）。
+  最高速度などを横断歩道だけ変えたいときは `crosswalk_zone.yaml` に書く
+- stop ノードより前にいるので、道路端での停止（road_edge_stop）と白線での停止はそのまま効く
+- 向きの基準、`*_NO_HEADING`、`NO_LOCALIZATION`/`NO_POSE` での停止、75 秒動けないときに通常のナビゲーションに任せる（その場旋回が続いた場合など）のは待機列と同じ
+- 状態は `/crosswalk_zone/status`（JSON、`section` に今の区間）で bag に記録される
+
+## 検証（2026-12-04）
+
+- `tests/test_queue_zone.py`：区間の検証と範囲（a < サブゴール <= b）、車間なしで物があっても・深度が測れなくても止まらない、向きの補正とその場旋回
+- `test_navigation_launch.py`：TEB → crosswalk_zone → stop ノードのつなぎ方、yaml の地図名（`.` を含む）、引数での指定、`crosswalk_zone:=false`
+- つくば 11/28 の bag（06-23-31、地図 tsukuba_under_adaptive_3.5_0.2618）で、直線区間 [47, 52] と [81, 93] を横断歩道区間に見立てて ROS 上で開ループ再生した
+  - 区間の外では TEB の指令 3678 件がすべてそのまま出た。区間の中では自分の指令だけが出た（FOLLOW、向きは画像の測定）
+  - 目標の向きと実際に走った向きの差は中央値 1.4〜1.5°、最大 10°
+  - 区間内の速度は `max_speed` 0.30 m/s（記録の TEB は平均 0.38〜0.40 m/s）

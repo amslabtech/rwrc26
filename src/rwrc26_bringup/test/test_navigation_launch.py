@@ -282,6 +282,41 @@ class NavigationLaunchTest(unittest.TestCase):
         with self.assertRaises(Exception):
             self.load('enable_white_line_stop:=false', 'queue_zone:=true')
 
+    def test_crosswalk_zone_sits_between_teb_and_the_stop_nodes(self):
+        tuning = yaml.safe_load((ROOT/'config/queue_zone.yaml').read_text())
+        config, params = self.load('topomap_dir:=some_map')  # road-edge stop on, white-line stop off
+        node, = [n for n in config.nodes if n.name == 'crosswalk_zone']
+        self.assertEqual(node.type, 'queue_zone.py')
+        self.assertEqual(params['/placenav_teb_bridge/cmd_vel_topic'], '/crosswalk_zone/input')
+        self.assertIn(['~output', '/road_edge_stop/input'], [list(r) for r in node.remap_args])
+        self.assertIs(params['/crosswalk_zone/use_gap'], False)
+        self.assertIs(params['/crosswalk_zone/mux'], True)
+        self.assertEqual(params['/crosswalk_zone/stop_gap'], tuning['stop_gap'])  # the rest from queue_zone.yaml
+        self.assertEqual(params['/crosswalk_zone/map_name'], 'some_map')
+        self.assertEqual(params['/crosswalk_zone/sections_param'], '/placenav_runner/crosswalk_sections')
+        self.assertNotIn('/crosswalk_zone/sections', params)
+        self.assertTrue(params['/crosswalk_zone/topomap_path'].endswith('/topomaps/images/some_map'))
+        self.assertNotIn('/placenav_runner/crosswalk_sections', params)  # {}: no sections, TEB passes
+        with tempfile.TemporaryDirectory() as tmp:
+            placenav = yaml.safe_load((ROOT/'config/placenav.yaml').read_text())
+            placenav['crosswalk_sections'] = {'map_3.5': [[120, 123]]}
+            path = Path(tmp)/'placenav.yaml'
+            path.write_text(yaml.safe_dump(placenav))
+            _, params = self.load('placenav_config:='+str(path), 'topomap_dir:=map_3.5')
+        self.assertEqual(params['/placenav_runner/crosswalk_sections/map_3.5'], [[120, 123]])
+        self.assertEqual(params['/crosswalk_zone/map_name'], 'map_3.5')
+        recorder, = [n for n in config.nodes if n.name == 'session_recorder']
+        self.assertIn('/crosswalk_zone/status', recorder.args.split())
+        _, params = self.load('crosswalk_sections:=[[3, 5], [8, 9]]')
+        self.assertEqual(params['/crosswalk_zone/sections'], [[3, 5], [8, 9]])
+        self.assertNotIn('/crosswalk_zone/sections_param', params)
+        config, _ = self.load('enable_white_line_stop:=true')
+        node, = [n for n in config.nodes if n.name == 'crosswalk_zone']
+        self.assertIn(['~output', '/stop_line_stop/input'], [list(r) for r in node.remap_args])
+        config, params = self.load('crosswalk_zone:=false')
+        self.assertFalse(any(n.name == 'crosswalk_zone' for n in config.nodes))
+        self.assertEqual(params['/placenav_teb_bridge/cmd_vel_topic'], '/road_edge_stop/input')
+
     def test_queue_zone_config_matches_the_code_defaults(self):
         import sys
         sys.path.insert(0, str(ROOT.parent))

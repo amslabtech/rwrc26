@@ -171,6 +171,31 @@
     <remap from="~output" to="/placenav_teb_bridge/queue_cmd_vel"/>
     <remap from="~yield" to="/stop_line_stop/queue_yield"/>
   </node>
+  <!-- Crosswalks: in each placenav_config crosswalk_sections[<map>] section [a, b], from node a to node b
+       (a < subgoal <= b), crosswalk_zone drives straight along the recorded node headings (heading_align's
+       image heading, the queue_zone controller without the gap; config/crosswalk_zone.yaml) instead of
+       OmniVLA + TEB. It sits between TEB and the stop nodes and passes TEB's command outside the sections,
+       so the road-edge and white-line stops still apply. crosswalk_sections:=[[a, b], ...] overrides the YAML. -->
+  <arg name="crosswalk_zone" default="true"/>
+  <arg name="crosswalk_sections" default=""/>
+  <arg name="crosswalk_zone_config" default="$(find rwrc26_bringup)/config/crosswalk_zone.yaml"/>
+  <arg name="bridge_cmd_vel_topic" value="$(eval '/crosswalk_zone/input' if arg('crosswalk_zone') else arg('planner_cmd_vel_topic'))"/>
+  <node if="$(arg crosswalk_zone)" pkg="rwrc26_bringup" type="queue_zone.py" name="crosswalk_zone" output="screen" required="true">
+    <env name="OPENBLAS_NUM_THREADS" value="1"/>
+    <env name="OMP_NUM_THREADS" value="1"/>
+    <rosparam command="load" file="$(arg queue_zone_config)"/>
+    <rosparam command="load" file="$(arg crosswalk_zone_config)"/>
+    <param name="mux" value="true"/>
+    <param name="map_name" value="$(arg white_line_map)" type="str"/>
+    <param if="$(eval arg('crosswalk_sections') == '')" name="sections_param" value="/placenav_runner/crosswalk_sections"/>
+    <rosparam if="$(eval arg('crosswalk_sections') != '')" param="sections" subst_value="true">$(arg crosswalk_sections)</rosparam>
+    <param name="placenav_src" value="$(arg placenav_src)"/>
+    <param name="topomap_path" value="$(arg placenav_src)/topomaps/images/$(arg topomap_dir)"/>
+    <param name="odom_frame" value="$(arg global_frame)"/>
+    <param name="base_frame" value="$(arg robot_base_frame)"/>
+    <param name="odom_topic" value="$(arg odom_topic)"/>
+    <remap from="~output" to="$(arg planner_cmd_vel_topic)"/>
+  </node>
   <node if="$(arg road_edge_stop)" pkg="rwrc26_bringup" type="road_edge_stop.py" name="road_edge_stop" required="true">
     <rosparam command="load" file="$(find road_edge_detector)/config/approach.yaml"/>
     <param name="approach" type="bool" value="$(eval arg('road_edge_target_gate') and (arg('approach') == '' or arg('approach')))"/>
@@ -231,6 +256,7 @@
     /placenav_teb_bridge/diagnostics
     /queue_zone/status
     /queue_zone/gap
+    /crosswalk_zone/status
     /stop_line_stop/queue_active
     /stop_line_stop/queue_yield
     /stop_line/gate_status
@@ -284,7 +310,7 @@
        Do not also launch bridge.launch or standalone costmaps.launch. -->
   <node pkg="placenav_teb_bridge" type="placenav_teb_bridge_node" name="placenav_teb_bridge"
         output="screen" required="true">
-    <param name="cmd_vel_topic" value="$(arg planner_cmd_vel_topic)"/>
+    <param name="cmd_vel_topic" value="$(arg bridge_cmd_vel_topic)"/>
     <param name="queue_slow_distance" type="auto" value="$(arg queue_slow_distance)"/>
     <param name="queue_stop_distance" type="auto" value="$(arg queue_stop_distance)"/>
     <param name="queue_enabled" value="$(eval arg('uses_white_line_stop') and not arg('queue_zone'))"/>

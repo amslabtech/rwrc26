@@ -51,3 +51,10 @@ white_line:
     queue_sections: [[309, 310], [738, 741]]
   whill_full_route_adaptive_c2_tsukuba_3.5:
     stop_line_targets: [326, 770]
+
+# 横断歩道区間（navigation.launch の crosswalk_zone:=true（既定）で有効）。topomap_dir の地図名ごとに
+# [横断歩道の手前のノード a, 渡り切ったノード b] を並べる。ノード a に着いてからノード b に着くまで
+# （a < サブゴール番号 <= b）、OmniVLA + TEB を使わず、記録された各ノードの向き（heading_align の画像の向き）に
+# 合わせて直進する。障害物では止まらない。区間の外では TEB の指令をそのまま通す。道路端・白線の停止は従来どおり効く。
+# 例: whill_full_route_adaptive_c2_tsukuba_3.5: [[120, 123], [129, 132]]
+crosswalk_sections: {}

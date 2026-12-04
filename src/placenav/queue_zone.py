@@ -22,6 +22,12 @@ is ahead in its own lane; it does not steer around it.
   takes over, so it can go around a pillar; once the subgoal has advanced
   `resume_after_nodes` nodes the queue mode returns (a queue may wait beyond
   the pillar).
+
+Crosswalk sections (placenav.yaml crosswalk_sections: {map: [[a, b], ...]}) use
+the same driving without the gap (use_gap: false): from node a to node b the
+robot goes straight along the recorded headings instead of following OmniVLA +
+TEB. The crosswalk_zone node enters and leaves them by the subgoal number
+(section_containing).
 """
 from dataclasses import dataclass
 import json
@@ -43,6 +49,33 @@ def clip(value, limit):
 def load_node_poses(topomap_dir):
     data = json.loads((Path(topomap_dir) / 'node_odometry.json').read_text(encoding='utf-8'))
     return np.array([[n['pose'][k] for k in ('x', 'y', 'yaw')] for n in data['nodes']], dtype=float)
+
+
+# ---------------------------------------------------------------- crosswalk sections
+def parse_sections(sections):
+    """[[a, b], ...] node numbers: ordered, disjoint, a < b. Returns a list of (a, b) tuples."""
+    parsed, previous = [], 0
+    for section in sections or []:
+        if (not isinstance(section, (list, tuple)) or len(section) != 2 or
+                not all(type(n) is int for n in section)):
+            raise ValueError('crosswalk sections must be [start node, end node] pairs of integers: %r' % (section,))
+        a, b = section
+        if not previous <= a < b:
+            raise ValueError('crosswalk sections must be ordered and disjoint with start < end: %r' % (sections,))
+        parsed.append((a, b))
+        previous = b
+    return parsed
+
+
+def section_containing(sections, subgoal):
+    """The section (a, b) the robot is driving through: a < subgoal <= b, i.e. after it reached node a
+    and before it reaches node b. None outside every section."""
+    if subgoal is None:
+        return None
+    for a, b in sections:
+        if a < subgoal <= b:
+            return (a, b)
+    return None
 
 
 # ---------------------------------------------------------------- gap from the depth cloud
@@ -178,6 +211,7 @@ class QueueConfig:
     stuck_time: float = 75.          # s without forward motion before the normal navigation takes over
                                      # (the rules disqualify a robot still for 90 s)
     resume_after_nodes: int = 1      # subgoal advance after which the queue mode returns (0: not in this section)
+    use_gap: bool = True             # false (crosswalks): never stop or slow down for the depth gap
 
     def __post_init__(self):
         if not 0 < self.stop_gap < self.resume_gap <= self.slow_gap:
@@ -273,6 +307,8 @@ class QueueZoneController:
     # --- gap
     def gap_cap(self, gap, gap_age, now):
         cfg = self.config
+        if not cfg.use_gap:
+            return cfg.max_speed, 'FOLLOW'
         if gap is None or gap_age is None or gap_age > cfg.gap_timeout or math.isnan(gap):
             # Stop, but keep the resume state: a short dropout must not restart resume_time,
             # or intermittent dropouts keep the robot waiting forever (12/02 robot test).
