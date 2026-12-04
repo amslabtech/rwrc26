@@ -1,0 +1,5 @@
+# 横断歩道区間での走行（crosswalk_zone ノード）の設定。doc/QUEUE_ZONE.md の「横断歩道区間」参照。
+# 区間（[横断歩道の手前のノード, 渡り切ったノード]）は placenav.yaml の crosswalk_sections で地図ごとに指定する。
+# queue_zone.yaml を読んだ後にこのファイルを読むので、ここに書いた値だけが待機列と変わる。
+
+use_gap: false              # 車間で止まらない・減速しない（深度点群も読まない）

@@ -47,7 +47,8 @@ filter_delta: 10                 # 観測尤度の強さ。従来値を維持。
 # 各組は走行地図の [迂回をやめる開始ノード, 白線停止ノード]。
 white_line:
   max_saturation: 80
-  queue_sections: [[0, 1], [2, 3]]
+  queue_sections: [[120, 123], [131, 135]]
+  # queue_sections: [[121, 124], [134, 138]]
   white_line_advance_distance: 1.00  # 検知後の走行距離 [m]
   white_line_advance_speed: 0.20     # 検知後の速度上限 [m/s]
   near_row: 0.89
@@ -58,3 +59,10 @@ white_line:
   stop_line_node_after: 1
   white_line_release_mode: joy
   road_edge_joy_start_button: 1
+
+# 横断歩道区間（navigation.launch の crosswalk_zone:=true（既定）で有効）。topomap_dir の地図名ごとに
+# [横断歩道の手前のノード a, 渡り切ったノード b] を並べる。ノード a に着いてからノード b に着くまで
+# （a < サブゴール番号 <= b）、OmniVLA + TEB を使わず、記録された各ノードの向き（heading_align の画像の向き）に
+# 合わせて直進する。障害物では止まらない。区間の外では TEB の指令をそのまま通す。道路端・白線の停止は従来どおり効く。
+# 例: whill_full_route_adaptive_c2_tsukuba_3.5: [[120, 123], [129, 132]]
+crosswalk_sections: {}

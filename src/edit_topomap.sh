@@ -9,8 +9,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TOPOMAP_DIR="${SCRIPT_DIR}/topomaps/images"
 
-BAG=/path/to/route.bag
-MAP_NAME=tsukuba_edit
+BAG=/home/user/ws/src/PlaceNav/bag/1204/tsukuba1204_full_adaptive_3.5_0.2618_2026-12-04-03-26-53.bag
+MAP_NAME=tsukuba1204_full_adaptive_3.5_0.2618 
 
 # Sampling of "Generate" (same meaning as create_topomap_whill.sh); also editable in the window.
 straight_distance=3.5

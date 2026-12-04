@@ -229,6 +229,59 @@ class StuckTest(unittest.TestCase):
         self.assertTrue(c.yielding)
 
 
+class CrosswalkTest(unittest.TestCase):
+    def test_sections_are_validated(self):
+        self.assertEqual(qz.parse_sections([[120, 123], [123, 126]]), [(120, 123), (123, 126)])
+        self.assertEqual(qz.parse_sections([]), [])
+        self.assertEqual(qz.parse_sections(None), [])
+        for bad in ([[5, 5]], [[6, 5]], [[3, 8], [6, 9]], [[3]], [[1.0, 2]], [7, 8], [[-1, 2]]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                qz.parse_sections(bad)
+
+    def test_section_runs_from_node_a_to_node_b(self):
+        sections = qz.parse_sections([[120, 123], [129, 132]])
+        inside = {k: qz.section_containing(sections, k) for k in (None, 119, 120, 121, 123, 124, 130, 133)}
+        self.assertEqual(inside, {None: None, 119: None, 120: None, 121: (120, 123), 123: (120, 123),
+                                  124: None, 130: (129, 132), 133: None})
+
+    def make(self):
+        c = qz.QueueZoneController(np.zeros(30), qz.QueueConfig(use_gap=False))
+        c.update_node(11)
+        c.activate(speed=0.3)
+        c.set_reference(0., 10, 'image')
+        return c
+
+    def test_no_gap_never_stops_for_obstacles(self):
+        c = self.make()
+        world = World(c, robot=(10., 0.3, 0.), obstacles=[(13., 0.3, 0.3)])
+        log = world.run(20.)
+        self.assertGreater(world.robot[0], 15.)  # drove through: no gap stop in crosswalks
+        self.assertEqual({entry[2].reason for entry in log}, {'FOLLOW'})
+        self.assertAlmostEqual(world.robot[1], 0.3, delta=0.02)  # straight, no steering around
+
+    def test_no_gap_ignores_unknown_depth(self):
+        c = self.make()
+        for gap, age in ((float('nan'), 0.), (5., 5.), (None, None)):
+            result = None if gap is None else lanes(gap)
+            command = c.step((10., 0., 0.), 0., 0.1, result, age)
+            self.assertEqual(command.reason, 'FOLLOW')
+            self.assertGreater(command.v, 0.25)
+
+    def test_no_gap_still_turns_to_the_recorded_heading(self):
+        yaws = np.zeros(30)
+        yaws[12:] = math.radians(20)
+        c = qz.QueueZoneController(yaws, qz.QueueConfig(use_gap=False))
+        c.update_node(12)
+        c.activate(speed=0.3)
+        c.set_reference(0., 10, 'image')
+        command = c.step((10., 0., 0.), 0., 0.1, None, None)
+        self.assertEqual(command.reason, 'FOLLOW')
+        self.assertAlmostEqual(command.w, math.radians(20), places=6)
+        command = c.step((10., 0., math.radians(-30)), 0.1, 0.1, None, None)
+        self.assertEqual(command.reason, 'ROTATE')  # 50 deg: on the spot first
+        self.assertGreater(command.w, 0.)
+
+
 class GapTest(unittest.TestCase):
     # Camera 0.62 m ahead of base_link, 0.6075 m up, optical frame (x right, y down, z forward), level.
     R = np.array([[0., 0., 1.], [-1., 0., 0.], [0., -1., 0.]])
