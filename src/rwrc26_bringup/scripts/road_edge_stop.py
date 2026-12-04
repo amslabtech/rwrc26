@@ -36,6 +36,11 @@ class RoadEdgeStop:
         self.node_after = rospy.get_param("~node_after", config.get("stop_line_node_after", radius))
         if type(self.node_after) is not int or self.node_after < 0:
             raise ValueError("Stop-line node_after must be a nonnegative integer")
+        # Passing a queue section's stop-line node (+ node_after) without a confirmed white line:
+        # true (default) holds until released, as before; false does not stop and ends the section as a release would.
+        self.hold_if_passed = rospy.get_param("~stop_line_hold_if_passed", config.get("stop_line_hold_if_passed", True))
+        if type(self.hold_if_passed) is not bool:
+            raise ValueError("stop_line_hold_if_passed must be true or false")
         self.queue_target = None
         self.queue_yield = False  # queue_zone: let the planner's command through (stuck too long)
         self.last_queue_command = float("-inf")
@@ -132,10 +137,19 @@ class RoadEdgeStop:
                             self.queue_mode.publish(True)
                             break
                 elif node > self.queue_target + self.node_after and not self.held and self.active_target is None:
-                    self.held_target = self.queue_target
-                    self.held = True
-                    self.output.publish(Twist())
-                    rospy.logwarn("Passed stop-line node %s without confirmation; holding", self.queue_target)
+                    if self.hold_if_passed:
+                        self.held_target = self.queue_target
+                        self.held = True
+                        self.output.publish(Twist())
+                        rospy.logwarn("Passed stop-line node %s without confirmation; holding", self.queue_target)
+                    else:  # stop_line_hold_if_passed false: no stop; end the section as a release would
+                        rospy.logwarn("Passed stop-line node %s without confirmation; not stopping "
+                                      "(stop_line_hold_if_passed false)", self.queue_target)
+                        if self.once or not self.approach:
+                            self.released_targets.add(self.queue_target)
+                        self.queue_target = None
+                        self.queue_yield = False
+                        self.queue_mode.publish(False)
                 if self.white_line_advance:
                     self.update_approach(status, detected, target)
                 else:
