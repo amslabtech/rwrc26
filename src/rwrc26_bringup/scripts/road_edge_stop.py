@@ -31,7 +31,7 @@ class RoadEdgeStop:
         use_settings = rospy.get_param("~use_white_line_settings", map_name is not None)
         config = rospy.get_param("placenav_runner/white_line", {}) if use_settings else {}
         route = config if "queue_sections" in config or "stop_line_targets" in config else config.get(map_name, {})
-        self.queue_sections = rospy.get_param("~queue_sections", route.get("queue_sections", []) if map_name is not None else [])
+        sections = rospy.get_param("~queue_sections", route.get("queue_sections", []) if map_name is not None else [])
         radius = rospy.get_param("~node_radius", config.get("stop_line_node_radius", 0))
         self.node_after = rospy.get_param("~node_after", config.get("stop_line_node_after", radius))
         if type(self.node_after) is not int or self.node_after < 0:
@@ -48,13 +48,26 @@ class RoadEdgeStop:
         self.queue_target = None
         self.queue_yield = False  # queue_zone: let the planner's command through (stuck too long)
         self.last_queue_command = float("-inf")
-        if self.queue_sections:
-            previous_end = -1
-            for start, end in self.queue_sections:
-                if (type(start) is not int or type(end) is not int or
-                        not previous_end < start <= end):
-                    raise ValueError("queue_sections must be ordered, disjoint and contain valid node numbers")
-                previous_end = end
+        self.queue_sections = []
+        self.target_stop_on_detection = {}
+        self.target_hold_if_passed = {}
+        previous_end = -1
+        for section in sections:
+            options = section if isinstance(section, dict) else {}
+            if options.keys() - {"nodes", "stop_line_stop_on_detection", "stop_line_hold_if_passed"}:
+                raise ValueError("Unknown queue section option")
+            start, end = options["nodes"] if isinstance(section, dict) else section
+            if (type(start) is not int or type(end) is not int or start < 0 or
+                    start < previous_end or start > end or end <= previous_end):
+                raise ValueError("queue_sections must be ordered and may share only an endpoint")
+            on_detection = options.get("stop_line_stop_on_detection", self.stop_on_detection)
+            on_pass = options.get("stop_line_hold_if_passed", self.hold_if_passed)
+            if type(on_detection) is not bool or type(on_pass) is not bool:
+                raise ValueError("Queue section stop options must be true or false")
+            self.queue_sections.append((start, end))
+            self.target_stop_on_detection[end] = on_detection
+            self.target_hold_if_passed[end] = on_pass
+            previous_end = end
         self.active_target = None
         advance = float(rospy.get_param("~white_line_advance_distance", config.get("white_line_advance_distance", 0.0)))
         if not math.isfinite(advance) or advance < 0:
@@ -131,21 +144,10 @@ class RoadEdgeStop:
             if type(node) is not int:
                 return
             with self.lock:
-                if self.queue_target is None:
-                    for start, end in self.queue_sections:
-                        if start <= node <= end and end not in self.released_targets:
-                            self.queue_line_confirmed = False
-                            self.queue_target = end
-                            self.queue_yield = False
-                            self.output.publish(Twist())
-                            self.last_queue_command = float("-inf")
-                            self.queue_mode.publish(True)
-                            break
-                if detected and target == self.queue_target:
-                    self.queue_line_confirmed = True
+                was_in_queue = self.queue_target is not None
                 if (self.queue_target is not None and node > self.queue_target + self.node_after
                         and not self.held and self.active_target is None):
-                    if self.hold_if_passed and (self.stop_on_detection or not self.queue_line_confirmed):
+                    if self.target_hold_if_passed[self.queue_target] and not self.queue_line_confirmed:
                         self.held_target = self.queue_target
                         self.held = True
                         self.output.publish(Twist())
@@ -155,8 +157,21 @@ class RoadEdgeStop:
                         if self.once or not self.approach:
                             self.released_targets.add(self.queue_target)
                         self.queue_target = None
-                        self.queue_yield = False
-                        self.queue_mode.publish(False)
+                if self.queue_target is None:
+                    for start, end in self.queue_sections:
+                        if start <= node <= end and end not in self.released_targets:
+                            self.queue_line_confirmed = False
+                            self.queue_target = end
+                            break
+                in_queue = self.queue_target is not None
+                if in_queue != was_in_queue:
+                    self.queue_yield = False
+                    if in_queue:
+                        self.output.publish(Twist())
+                        self.last_queue_command = float("-inf")
+                    self.queue_mode.publish(in_queue)
+                if detected and target == self.queue_target:
+                    self.queue_line_confirmed = True
                 if self.white_line_advance:
                     self.update_approach(status, detected, target)
                 else:
@@ -203,7 +218,8 @@ class RoadEdgeStop:
     def update_approach(self, status, detected, target):
         now = time.monotonic()
         self.observed_target = target
-        self.detected = self.stop_on_detection and detected and target not in self.released_targets
+        self.detected = (detected and target not in self.released_targets
+                         and self.target_stop_on_detection.get(target, self.stop_on_detection))
         if self.active_target is not None and not self.fresh():
             self.latch("observation timeout")
         self.last_observation = now
@@ -233,7 +249,8 @@ class RoadEdgeStop:
         with self.lock:
             self.last_observation = time.monotonic()
             self.observed_target = target
-            self.detected = self.stop_on_detection and detected and target not in self.released_targets
+            self.detected = (detected and target not in self.released_targets
+                             and self.target_stop_on_detection.get(target, self.stop_on_detection))
             if self.detected:
                 if not self.held:
                     self.held_target = target

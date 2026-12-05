@@ -49,7 +49,15 @@ white_line:
   stop_line_stop_on_detection: true  # false: 白線検知後の前進・停止を行わない
   stop_line_hold_if_passed: true    # 白線を検知せず待機列区間を過ぎたら停止
   max_saturation: 80
-  queue_sections: [[118, 121], [132, 136], [229, 233], [233, 247], [549, 554], [554, 566]]
+  # 各区間で省略した停止設定は共通値（launch で指定した場合はその値）を継承する。
+  # 例: - {nodes: [118, 121], stop_line_stop_on_detection: false, stop_line_hold_if_passed: false}
+  queue_sections:
+    - nodes: [118, 121]
+    - nodes: [132, 136]
+    - nodes: [229, 233]
+    - nodes: [233, 247]
+    - nodes: [549, 554]
+    - nodes: [554, 566]
   # queue_sections: [[123, 127], [138, 145]]
   white_line_advance_distance: 1.00  # 検知後の走行距離 [m]
   white_line_advance_speed: 0.20     # 検知後の速度上限 [m/s]

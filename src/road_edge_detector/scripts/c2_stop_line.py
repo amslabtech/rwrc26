@@ -64,7 +64,8 @@ class Detector:
             route = config
         standalone = rospy.get_param("~stop_line_targets", rospy.get_param("~targets", route.get("stop_line_targets", [])))
         sections = rospy.get_param("~queue_sections", route.get("queue_sections", []))
-        self.targets = standalone + [end for start, end in sections]
+        ranges = (section["nodes"] if isinstance(section, dict) else section for section in sections)
+        self.targets = standalone + [end for start, end in ranges]
         if not self.targets or any(type(n) is not int or n < 0 for n in self.targets):
             raise ValueError(f"Configure queue_sections or stop_line_targets for map {map_name!r}")
         self.targets = list(dict.fromkeys(self.targets))

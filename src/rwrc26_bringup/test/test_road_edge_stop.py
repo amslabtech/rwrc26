@@ -85,6 +85,61 @@ class RoadEdgeStopTest(unittest.TestCase):
                 status(14)
                 self.assertTrue(self.node.held)
 
+    def test_touching_sections_with_opposite_stop_policies(self):
+        for first_detected in (True, False):
+            for second_detected in (True, False):
+                with self.subTest(first=first_detected, second=second_detected):
+                    config = {"~once_per_target": True, "~node_after": 1,
+                              "~stop_line_stop_on_detection": False, "~stop_line_hold_if_passed": False,
+                              "~queue_sections": [[229, 233], {"nodes": [233, 247],
+                                  "stop_line_stop_on_detection": True, "stop_line_hold_if_passed": True}]}
+                    self.ros.get_param.side_effect = config.get
+                    self.ros.Publisher.side_effect = lambda *args, **kwargs: MagicMock()
+                    self.node = stop.RoadEdgeStop()
+
+                    def status(node, target=None, detected=False):
+                        self.node.observe_target(String(data=json.dumps(
+                            dict(node=node, target=target, detected=detected))))
+
+                    status(229)
+                    status(233, 233, first_detected)
+                    self.node.queue_command(self.move)
+                    self.assertEqual(self.node.output.publish.call_args.args[0].linear.x, .2)
+                    status(234, 233, first_detected)
+                    self.assertEqual(self.node.queue_target, 233)
+                    self.node.queue_mode.publish.reset_mock()
+                    status(235)
+                    self.assertEqual(self.node.queue_target, 247)
+                    self.node.queue_mode.publish.assert_not_called()
+                    self.assertFalse(self.node.held)
+                    status(247, 247, second_detected)
+                    self.assertEqual(self.node.held, second_detected)
+                    status(249)
+                    self.assertTrue(self.node.held)
+                    self.assertEqual(self.node.held_target, 247)
+
+    def test_release_at_shared_node_then_cross_without_stopping(self):
+        config = {"~once_per_target": True, "~queue_sections": [
+            [229, 233], {"nodes": [233, 247], "stop_line_stop_on_detection": False,
+                         "stop_line_hold_if_passed": False}]}
+        self.ros.get_param.side_effect = config.get
+        self.node = stop.RoadEdgeStop()
+
+        def status(node, target, detected):
+            self.node.observe_target(String(data=json.dumps(
+                dict(node=node, target=target, detected=detected))))
+
+        status(233, 233, True)
+        self.assertTrue(self.node.held)
+        self.assertTrue(self.node.reset(None).success)
+        status(233, 233, True)
+        self.assertEqual(self.node.queue_target, 247)
+        status(247, 247, True)
+        self.assertFalse(self.node.held)
+        status(248, None, False)
+        self.assertIsNone(self.node.queue_target)
+        self.assertEqual(self.output_speed(), .2)
+
     def test_queue_yield_passes_the_planner_command(self):
         config = {"~once_per_target": True, "~queue_sections": [[309, 310]]}
         self.ros.get_param.side_effect = lambda name, default: config.get(name, default)
