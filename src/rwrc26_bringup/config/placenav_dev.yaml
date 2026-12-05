@@ -67,7 +67,7 @@ white_line:
       stop_gap: 1.5
       stop_line_stop_on_detection: true
       stop_line_hold_if_passed: true
-    - nodes: [233, 247]  # 横断中
+    - nodes: [242, 247]  # 横断中
       stop_line_stop_on_detection: false
       stop_line_hold_if_passed: false
     - nodes: [317, 321]  # 横断中
@@ -87,7 +87,7 @@ white_line:
     - nodes: [591, 594]  # 横断中
       stop_line_stop_on_detection: false
       stop_line_hold_if_passed: false
-    - nodes: [668, 673]  # 横断中
+    - nodes: [669, 673]  # 横断中
       stop_line_stop_on_detection: false
       stop_line_hold_if_passed: false
     - nodes: [679, 682]  # 横断中
