@@ -80,4 +80,8 @@ crosswalk_sections: {}
 #     - nodes: [200, 210]
 #       TebLocalPlannerROS: {min_obstacle_dist: 0.1, weight_obstacle: 20}
 #       local_costmap/inflation: {inflation_radius: 0.5}
-node_params: {}
+# 区間の外は bridge_dev.yaml の inflation_dist 0.70、weight_inflation 5.0。ノード範囲は仮。
+node_params:
+  whill_odometry_tsukuba_3.5:
+    - nodes: [10, 20]
+      TebLocalPlannerROS: {inflation_dist: 1.0, weight_inflation: 10.0}
