@@ -9,7 +9,7 @@ sampling_mode=adaptive
 straight_distance=3.5
 yaw_threshold=0.2618
 
-ROUTE_NAME="tsukuba1129_full_${sampling_mode}_${straight_distance}_${yaw_threshold}"
+ROUTE_NAME="tsukuba1205_full_${sampling_mode}_${straight_distance}_${yaw_threshold}"
 
 SAMPLE_PERIOD=3.0
 

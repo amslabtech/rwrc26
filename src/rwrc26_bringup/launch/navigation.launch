@@ -71,8 +71,8 @@
   <!-- Experimental: advance a subgoal only after the camera faces the node heading; rotates in place
        when |dpsi| > start (SuperPoint+LightGlue; needs requirements-heading-align.txt and an arrival subgoal_update). -->
   <arg name="heading_align" default="true"/>
-  <arg name="heading_align_start_deg" default="10"/>
-  <arg name="heading_align_done_deg" default="6"/>
+  <arg name="heading_align_start_deg" default="15"/>
+  <arg name="heading_align_done_deg" default="10"/>
   <arg name="heading_align_approach_distance" default=""/>
   <arg name="heading_align_resize" default="1280"/>
   <arg name="heading_align_max_keypoints" default="2048"/>
@@ -203,6 +203,19 @@
     <param name="odom_topic" value="$(arg odom_topic)"/>
     <remap from="~output" to="$(arg planner_cmd_vel_topic)"/>
   </node>
+  <!-- Per-node planner parameters: in each placenav_config node_params[<map>] section, from node a to node b
+       (a < subgoal <= b), node_params sets the listed dynamic_reconfigure parameters of the bridge
+       (e.g. TebLocalPlannerROS inflation_dist, weight_inflation; local_costmap/inflation inflation_radius)
+       and restores the bridge_config values outside the sections. node_param_sections:=[...] overrides the YAML. -->
+  <arg name="node_params" default="true"/>
+  <arg name="node_param_sections" default=""/>
+  <node if="$(arg node_params)" pkg="rwrc26_bringup" type="node_params.py" name="node_params" output="screen">
+    <param name="map_name" value="$(arg white_line_map)" type="str"/>
+    <param if="$(eval arg('node_param_sections') == '')" name="sections_param" value="/placenav_runner/node_params"/>
+    <rosparam if="$(eval arg('node_param_sections') != '')" param="sections" subst_value="true">$(arg node_param_sections)</rosparam>
+    <param name="placenav_src" value="$(arg placenav_src)"/>
+    <param name="bridge_ns" value="/placenav_teb_bridge"/>
+  </node>
   <node if="$(arg road_edge_stop)" pkg="rwrc26_bringup" type="road_edge_stop.py" name="road_edge_stop" required="true">
     <rosparam command="load" file="$(find road_edge_detector)/config/approach.yaml"/>
     <param name="approach" type="bool" value="$(eval arg('road_edge_target_gate') and (arg('approach') == '' or arg('approach')))"/>
@@ -264,6 +277,7 @@
     /queue_zone/status
     /queue_zone/gap
     /crosswalk_zone/status
+    /node_params/status
     /stop_line_stop/queue_active
     /stop_line_stop/queue_yield
     /stop_line/gate_status

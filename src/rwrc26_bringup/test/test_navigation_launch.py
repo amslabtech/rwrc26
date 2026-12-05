@@ -320,6 +320,31 @@ class NavigationLaunchTest(unittest.TestCase):
         self.assertFalse(any(n.name == 'crosswalk_zone' for n in config.nodes))
         self.assertEqual(params['/placenav_teb_bridge/cmd_vel_topic'], '/road_edge_stop/input')
 
+    def test_node_params(self):
+        config, params = self.load('topomap_dir:=some_map')
+        node, = [n for n in config.nodes if n.name == 'node_params']
+        self.assertEqual(node.type, 'node_params.py')
+        self.assertEqual(params['/node_params/map_name'], 'some_map')
+        self.assertEqual(params['/node_params/sections_param'], '/placenav_runner/node_params')
+        self.assertEqual(params['/node_params/bridge_ns'], '/placenav_teb_bridge')
+        self.assertNotIn('/node_params/sections', params)
+        recorder, = [n for n in config.nodes if n.name == 'session_recorder']
+        self.assertIn('/node_params/status', recorder.args.split())
+        sections = [{'nodes': [115, 119], 'TebLocalPlannerROS': {'inflation_dist': 0.4, 'weight_inflation': 1.0}}]
+        with tempfile.TemporaryDirectory() as tmp:
+            placenav = yaml.safe_load((ROOT/'config/placenav.yaml').read_text())
+            self.assertEqual(placenav['node_params'], {})
+            placenav['node_params'] = {'map_3.5': sections}
+            path = Path(tmp)/'placenav.yaml'
+            path.write_text(yaml.safe_dump(placenav))
+            _, params = self.load('placenav_config:='+str(path), 'topomap_dir:=map_3.5')
+        self.assertEqual(params['/placenav_runner/node_params/map_3.5'], sections)
+        _, params = self.load("node_param_sections:=[{nodes: [3, 5], TebLocalPlannerROS: {inflation_dist: 0.3}}]")
+        self.assertEqual(params['/node_params/sections'], [{'nodes': [3, 5], 'TebLocalPlannerROS': {'inflation_dist': 0.3}}])
+        self.assertNotIn('/node_params/sections_param', params)
+        config, _ = self.load('node_params:=false')
+        self.assertFalse(any(n.name == 'node_params' for n in config.nodes))
+
     def test_queue_zone_config_matches_the_code_defaults(self):
         import sys
         sys.path.insert(0, str(ROOT.parent))

@@ -4,7 +4,7 @@
 
 # ---- 速度・向き ----
 max_speed: 0.30             # m/s。区間内の最高速度
-min_speed: 0.05             # m/s。前の物に近づくときの最低速度（停止距離まで寄るため）
+min_speed: 0.25             # m/s。前の物に近づくときの最低速度（停止距離まで寄るため）
 max_angular: 0.40           # rad/s
 accel: 0.30                 # m/s^2。加速（減速は即時）
 heading_gain: 1.0           # rad/s per rad。記録された向きとの差に掛ける
@@ -16,7 +16,7 @@ heading_max_nodes: 8        # 測定したノードとサブゴールの差の�
 heading_max_age: 15.0       # s。区間に入る前の画像の測定を使う上限
 
 # ---- 車間 ----
-stop_gap: 1.5               # m（前端から）。これ以下で停止
+stop_gap: 0.5               # m（前端から）。これ以下で停止
 resume_gap: 2.0             # m。これを超えた状態が resume_time 続いたら再発進
 resume_time: 1.0            # s
 slow_gap: 2.5               # m。これより近いと減速（gap/max_range 以下にする）

@@ -49,8 +49,8 @@ white_line:
   stop_line_stop_on_detection: true  # false: 白線検知後の前進・停止を行わない
   stop_line_hold_if_passed: true    # 白線を検知せず待機列区間を過ぎたら停止
   max_saturation: 80
-  queue_sections: [[120, 123], [131, 135]]
-  # queue_sections: [[121, 124], [134, 138]]
+  queue_sections: [[118, 121], [132, 136], [229, 233], [233, 247], [549, 554], [554, 566]]
+  # queue_sections: [[123, 127], [138, 145]]
   white_line_advance_distance: 1.00  # 検知後の走行距離 [m]
   white_line_advance_speed: 0.20     # 検知後の速度上限 [m/s]
   near_row: 0.89
@@ -68,3 +68,20 @@ white_line:
 # 合わせて直進する。障害物では止まらない。区間の外では TEB の指令をそのまま通す。道路端・白線の停止は従来どおり効く。
 # 例: whill_full_route_adaptive_c2_tsukuba_3.5: [[120, 123], [129, 132]]
 crosswalk_sections: {}
+
+# ノード区間ごとの bridge パラメータ（navigation.launch の node_params:=true（既定）で有効）。topomap_dir の地図名ごとに
+# 区間を並べる。ノード a に着いてからノード b に着くまで（a < サブゴール番号 <= b）、書いたパラメータだけをその値にし、
+# 区間の外では bridge_config（bridge.yaml / bridge_dev.yaml）の値に戻す。キーは bridge の dynamic_reconfigure サーバ名
+# （TebLocalPlannerROS、local_costmap/inflation など）。区間は昇順で重ならないこと。
+# 例:
+#   whill_full_route_adaptive_c2_tsukuba_3.5:
+#     - nodes: [115, 119]
+#       TebLocalPlannerROS: {inflation_dist: 0.4, weight_inflation: 1.0}
+#     - nodes: [200, 210]
+#       TebLocalPlannerROS: {min_obstacle_dist: 0.1, weight_obstacle: 20}
+#       local_costmap/inflation: {inflation_radius: 0.5}
+# 区間の外は bridge_dev.yaml の inflation_dist 0.70、weight_inflation 5.0。ノード範囲は仮。
+node_params:
+  tsukuba1204_full_adaptive_3.5_0.2618:
+    - nodes: [36, 38] # 41
+      TebLocalPlannerROS: {min_obstacle_dist: 0.25, inflation_dist: 1.0, weight_inflation: 50.0}

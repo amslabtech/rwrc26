@@ -48,3 +48,16 @@ filter_delta: 10                 # 観測尤度の強さ。従来値を維持。
 # 合わせて直進する。障害物では止まらない。区間の外では TEB の指令をそのまま通す。道路端・白線の停止は従来どおり効く。
 # 例: whill_full_route_adaptive_c2_tsukuba_3.5: [[120, 123], [129, 132]]
 crosswalk_sections: {}
+
+# ノード区間ごとの bridge パラメータ（navigation.launch の node_params:=true（既定）で有効）。topomap_dir の地図名ごとに
+# 区間を並べる。ノード a に着いてからノード b に着くまで（a < サブゴール番号 <= b）、書いたパラメータだけをその値にし、
+# 区間の外では bridge_config（bridge.yaml / bridge_dev.yaml）の値に戻す。キーは bridge の dynamic_reconfigure サーバ名
+# （TebLocalPlannerROS、local_costmap/inflation など）。区間は昇順で重ならないこと。
+# 例:
+#   whill_full_route_adaptive_c2_tsukuba_3.5:
+#     - nodes: [115, 119]
+#       TebLocalPlannerROS: {inflation_dist: 0.4, weight_inflation: 1.0}
+#     - nodes: [200, 210]
+#       TebLocalPlannerROS: {min_obstacle_dist: 0.1, weight_obstacle: 20}
+#       local_costmap/inflation: {inflation_radius: 0.5}
+node_params: {}
