@@ -49,8 +49,8 @@ white_line:
   stop_line_stop_on_detection: true  # false: 白線検知後の前進・停止を行わない
   stop_line_hold_if_passed: true    # 白線を検知せず待機列区間を過ぎたら停止
   max_saturation: 80
-  queue_sections: [[120, 123], [131, 135]]
-  # queue_sections: [[121, 124], [134, 138]]
+  queue_sections: [[118, 121], [132, 136], [229, 233], [233, 247], [549, 554], [554, 566]]
+  # queue_sections: [[123, 127], [138, 145]]
   white_line_advance_distance: 1.00  # 検知後の走行距離 [m]
   white_line_advance_speed: 0.20     # 検知後の速度上限 [m/s]
   near_row: 0.89
@@ -82,6 +82,6 @@ crosswalk_sections: {}
 #       local_costmap/inflation: {inflation_radius: 0.5}
 # 区間の外は bridge_dev.yaml の inflation_dist 0.70、weight_inflation 5.0。ノード範囲は仮。
 node_params:
-  whill_odometry_tsukuba_3.5:
-    - nodes: [10, 20]
-      TebLocalPlannerROS: {inflation_dist: 1.0, weight_inflation: 10.0}
+  tsukuba1204_full_adaptive_3.5_0.2618:
+    - nodes: [36, 38] # 41
+      TebLocalPlannerROS: {min_obstacle_dist: 0.25, inflation_dist: 1.0, weight_inflation: 50.0}
