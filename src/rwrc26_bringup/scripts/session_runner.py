@@ -123,8 +123,8 @@ def navigation_command(params):
     if not isinstance(align, bool):
         raise ValueError('heading_align must be a YAML boolean')
     if align:
-        if motion != 'odometry' or update not in ('arrival', 'arrival_turn', 'arrival_turn_bend'):
-            raise ValueError('heading_align requires odometry and an arrival subgoal_update')
+        if motion != 'odometry' or update not in ('nearest', 'arrival', 'arrival_turn', 'arrival_turn_bend'):
+            raise ValueError('heading_align requires odometry and nearest or an arrival subgoal_update')
         command.append('--heading-align')
         for name in ('heading_align_start_deg', 'heading_align_done_deg'):
             if name in params:

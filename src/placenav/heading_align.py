@@ -89,6 +89,10 @@ class HeadingAligner:
         self.node_yaw = np.unwrap(np.asarray(node_yaw, dtype=float))
         self.start = math.radians(self.config.start_deg)
         self.done = math.radians(self.config.done_deg)
+        self.clear_odometry_reference()
+
+    def clear_odometry_reference(self):
+        """Discard pending commands and anchors expressed in the previous odometry frame."""
         self.aligned_node = None
         self.anchor = None
         self._last_approach = -math.inf

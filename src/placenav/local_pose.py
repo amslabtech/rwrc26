@@ -156,8 +156,8 @@ class LocalPoseTracker:
     def correct_subgoal_switch(self, selector, previous_goal=None, closest_node=None, enabled=True):
         """Apply the same position-only anchor at a mode's ordinary goal switch.
 
-        Passage/arrival anchor the evaluated old goal. Nearest anchors its
-        current-node estimate, including backward changes and lookahead > 1.
+        Passage, arrival and heading-aligned nearest anchor the completed goal.
+        Nearest without heading alignment anchors the current-node estimate.
         None of these events independently measures geometric arrival.
         """
         if (not enabled or self.mean is None or not self.continuous or
@@ -166,7 +166,7 @@ class LocalPoseTracker:
         if selector.mode == 'nearest':
             if previous_goal is None or previous_goal == selector.subgoal or selector.status == 'INITIAL':
                 return False
-            node = closest_node
+            node = previous_goal if selector.arrival_gate is not None else closest_node
         elif selector.mode in ('arrival', 'passage'):
             if selector.status != 'ADVANCED_' + selector.mode.upper():
                 return False

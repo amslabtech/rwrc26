@@ -292,8 +292,8 @@ def parse_args():
             parser.error('--heading-correction requires --local-pose')
     if args.heading_align:
         # Ignored by --nav-role waypoint (the localization side runs it), like --local-pose.
-        if args.motion_model != 'odometry' or args.subgoal_update not in ('arrival', 'arrival_turn', 'arrival_turn_bend'):
-            parser.error('--heading-align requires --motion-model odometry and an arrival --subgoal-update')
+        if args.motion_model != 'odometry' or args.subgoal_update not in ('nearest', 'arrival', 'arrival_turn', 'arrival_turn_bend'):
+            parser.error('--heading-align requires --motion-model odometry and nearest or an arrival --subgoal-update')
         if args.heading_align_done_deg > args.heading_align_start_deg or args.heading_align_start_deg >= 180:
             parser.error('--heading-align needs done <= start < 180 degrees')
     if args.goal_eval_yaw_tolerance > math.pi:

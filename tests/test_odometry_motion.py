@@ -47,6 +47,16 @@ class MotionTest(unittest.TestCase):
     def mean(self, model):
         return float(model.grid_s @ model.probability)
 
+    def test_reverse_suppression_preserves_yaw_and_next_forward_increment(self):
+        model = self.model([0, 1, 0, 0])
+        model.suppress_reverse_advance = True
+        start = self.mean(model)
+        model.predict(sample(11, x=-.5, yaw=.2))
+        self.assertAlmostEqual(self.mean(model), start)
+        np.testing.assert_allclose(model.heading_offset[model.probability > 0], .2)
+        model.predict(sample(12, x=-.2, yaw=.2))
+        self.assertAlmostEqual(self.mean(model), start + .3)
+
     def test_small_moves_accumulate_across_node_changes(self):
         model = self.model([1, 0, 0, 0]);start = self.mean(model)
         for i in range(1, 21):

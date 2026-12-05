@@ -147,8 +147,8 @@ class NavigationLaunchTest(unittest.TestCase):
                 for enabled in [False, True]:
                     with self.subTest(launch=launch.name, mode=mode, enabled=enabled):
                         options = ['subgoal_update:='+mode, 'local_pose_reset:='+str(enabled).lower()]
-                        if not mode.startswith('arrival'):
-                            options.append('heading_align:=false')  # heading_align needs arrival
+                        if mode == 'passage':
+                            options.append('heading_align:=false')
                         if mode == 'arrival_turn_bend':
                             options.extend(['turn_check_start_deg:=35', 'turn_required_ratio:=0.4'])
                         config = load_config_default([(str(launch), options)], 11311, verbose=False)

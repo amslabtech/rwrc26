@@ -91,6 +91,7 @@ class OdometryMotionModel:
                           for node in nodes], dtype=float)
         if not np.isfinite(poses).all():
             raise ValueError("Non-finite topomap pose")
+        self.suppress_reverse_advance = False
         self.child_frame_id = data.get("child_frame_id")
         if not self.child_frame_id:
             raise ValueError("Topomap child_frame_id is missing")
@@ -201,6 +202,8 @@ class OdometryMotionModel:
         heading = (self.yaw + self.heading_offset)[active]
         gx, gy = np.cos(heading) * dx - np.sin(heading) * dy, np.sin(heading) * dx + np.cos(heading) * dy
         advance = gx * self.tangent[active, 0] + gy * self.tangent[active, 1]
+        if self.suppress_reverse_advance:
+            advance = np.maximum(advance, 0.)
         absolute_heading = heading + dyaw
         cosine, sine = np.cos(absolute_heading), np.sin(absolute_heading)
         # Independent process variance per travelled meter, rather than a

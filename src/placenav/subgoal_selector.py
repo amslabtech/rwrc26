@@ -58,11 +58,12 @@ class ProgressSubgoalSelector:
             raise ValueError('Recovery distance must cover the metric neighborhood')
         self.motion, self.final_node = motion, final_node
         self.mode, self.lookahead = mode, lookahead
-        # Optional gate(node) -> bool before an intermediate arrival advances the subgoal
+        # Optional gate(node) -> bool before advancing a reached intermediate subgoal
         # (heading_align.HeadingAligner.gate). Final arrival and recovery are not gated.
-        if arrival_gate is not None and self.mode != 'arrival':
-            raise ValueError('arrival_gate requires an arrival subgoal update')
+        if arrival_gate is not None and self.mode == 'passage':
+            raise ValueError('arrival_gate requires nearest or an arrival subgoal update')
         self.arrival_gate = arrival_gate
+        self.nearest_alignment_pending = False
         self.threshold, self.confirmations = threshold, confirmations
         self.min_local_mass, self.final_tolerance = min_local_mass, final_tolerance
         self.recovery_distance, self.recovery_threshold = recovery_distance, recovery_threshold
@@ -78,6 +79,7 @@ class ProgressSubgoalSelector:
         self.decision_score = 0.
 
     def clear_odometry_reference(self):
+        self.nearest_alignment_pending = False
         self.turn_anchor = None
         self.previous_yaw = None
         self.turn_yaw = 0.
@@ -143,11 +145,21 @@ class ProgressSubgoalSelector:
         if self.bend_turn:
             self._observe_yaw()
         initial = self.subgoal is None
-        if initial or self.mode == 'nearest':
-            candidate = min(closest_node + self.lookahead, self.final_node)
-            if candidate != self.subgoal:
+        if initial:
+            self.subgoal = min(closest_node + self.lookahead, self.final_node)
+        elif self.mode == 'nearest' and self.subgoal < self.final_node:
+            candidate_ahead = closest_node + self.lookahead > self.subgoal
+            if self.arrival_gate is None:
+                advance = candidate_ahead
+            else:
+                # Keep asking about the reached node even if localization retreats mid-turn.
+                if candidate_ahead and closest_node >= self.subgoal:
+                    self.nearest_alignment_pending = True
+                advance = self.nearest_alignment_pending and self.arrival_gate(self.subgoal)
+            if advance:
+                self.nearest_alignment_pending = False
+                self.subgoal += 1
                 self.reset_confirmation()
-            self.subgoal = candidate
         self.decision_goal_idx = self.subgoal
         metrics = evaluate_goal(self.motion, self.subgoal, self.evaluation_config)
         goal_s = self.motion.node_s[self.subgoal]
@@ -173,7 +185,7 @@ class ProgressSubgoalSelector:
             self.status = 'INITIAL'
             return self.subgoal, False
         if self.mode == 'nearest' and not is_final:
-            self.status = 'NEAREST'
+            self.status = 'ALIGNING' if self.nearest_alignment_pending else 'NEAREST'
             return self.subgoal, False
         turn_ok = is_final or not self.turn_enabled or self._turn_satisfied()
         if metrics['neighborhood_mass'] < self.min_local_mass:

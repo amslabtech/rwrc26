@@ -194,9 +194,26 @@ class LocalPoseTest(unittest.TestCase):
                 self.point(2*after)
                 selector.update(after, 11_000_000_000)
                 tracker.update(after, sample(11, .4, .2, .3), 0)
+                if after < before:
+                    self.assertEqual(selector.subgoal, previous_goal)
+                    self.assertFalse(tracker.correct_subgoal_switch(selector, previous_goal, after))
+                    continue
                 self.assertTrue(tracker.correct_subgoal_switch(selector, previous_goal, after))
                 np.testing.assert_allclose(tracker.mean, [2*after, 0, .3])
                 self.assertEqual(tracker.anchor_node, after)
+
+    def test_aligned_nearest_anchors_completed_node_after_localization_retreat(self):
+        decisions = iter([False, True])
+        selector = ProgressSubgoalSelector(self.motion, 4, arrival_gate=lambda node: next(decisions))
+        tracker = self.tracker()
+        for second, closest in [(10, 0), (11, 1), (12, 0)]:
+            previous = selector.subgoal
+            self.point(2 * closest)
+            tracker.update(closest, sample(second), 0)
+            selector.update(closest, second * 10**9)
+        self.assertEqual(selector.subgoal, 2)
+        self.assertTrue(tracker.correct_subgoal_switch(selector, previous, closest))
+        self.assertEqual(tracker.anchor_node, 1)
 
     def test_nearest_reset_rejects_stale_discontinuous_and_terminal_events(self):
         self.point(0)

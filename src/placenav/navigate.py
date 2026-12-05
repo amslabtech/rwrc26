@@ -582,6 +582,8 @@ class PlaceNavNode:
                 self.local_pose_tracker.invalidate('ODOMETRY_DISCONTINUITY')
             if self.goal_selector is not None:
                 self.goal_selector.clear_odometry_reference()
+            if getattr(self, 'heading_aligner', None) is not None:
+                self.heading_aligner.clear_odometry_reference()
             self._last_odom_epoch = epoch
         return sample
 
@@ -752,6 +754,7 @@ class PlaceNavNode:
                                    approach_interval=args.heading_align_approach_interval,
                                    anchor_max_age=args.heading_align_anchor_max_age))
         if self.motion_model == 'odometry':
+            self.place_recognition_querier.motion.suppress_reverse_advance = args.subgoal_update == 'arrival'
             self.goal_selector = ProgressSubgoalSelector(
                 self.place_recognition_querier.motion, args.goal_node_idx,
                 mode=args.subgoal_update, lookahead=args.lookahead,
@@ -776,6 +779,8 @@ class PlaceNavNode:
         first_pass = True
         reached_goal = False
         rate = self.frame_gate  # rate.sleep() = wait for the next camera frame
+        legacy_goal = None
+        legacy_goal_stamp = None
         last_attempted_image_stamp = None
         while not rospy.is_shutdown():
 
@@ -859,8 +864,14 @@ class PlaceNavNode:
                         if self.goal_selector.status == 'REMOTE_BELIEF':
                             rospy.logwarn_throttle(5, 'Goal held: belief outside metric goal neighborhood')
                     else:
-                        subgoal_idx = min(closest_node_idx + args.lookahead, args.goal_node_idx)
-                        reached_goal = closest_node_idx == args.goal_node_idx
+                        candidate = min(closest_node_idx + args.lookahead, args.goal_node_idx)
+                        if legacy_goal is None:
+                            legacy_goal = candidate
+                        elif current_obs_timestamp != legacy_goal_stamp and legacy_goal < candidate:
+                            legacy_goal += 1
+                        legacy_goal_stamp = current_obs_timestamp
+                        subgoal_idx = legacy_goal
+                        reached_goal = closest_node_idx == subgoal_idx == args.goal_node_idx
                     if self.motion_model == 'odometry':
                         if self.local_pose_tracker is not None:
                             from placenav.local_pose_ros import goal_pose_message

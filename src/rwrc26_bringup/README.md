@@ -213,7 +213,13 @@ max(15°, 教示角 × `turn_required_ratio`) に達し、現在もその必要�
 
 比較用の `subgoal_update:=arrival_turn` は初版（154c6ed）の判定を使う。直前の通常到達からの教示方位差が15°以上なら、位置条件に加え同方向に教示角の50%以上旋回したときに進む。角単位の回転持ち越しは行わず、前方救済の成立時は候補に直接移る。最終停止条件は共通。
 
-実験用の `heading_align:=true`（既定false、arrival系の`subgoal_update`が必要）は、角でOmniVLA-edgeが大きく回れない・
+`subgoal_update:=nearest` は初回に現在ノード＋先読みを選び、その後は画像1枚につき最大1ノード進む。
+自己位置が戻ったときも一度選んだサブゴールを保持する。`heading_align:=true` では、現在の目標に
+自己位置が到達または通過してからその目標の方位合わせを開始し、旋回中に自己位置が戻っても完了まで続ける。
+通常の `subgoal_update:=arrival` は、経路に投影したオドメトリ並進が負のときは進捗への加算を0にする。
+画像による自己位置補正と、オドメトリによる方位の更新・補完は引き続き動作する。
+
+実験用の `heading_align:=true`（odometryのnearest・arrival系で使用可能）は、角でOmniVLA-edgeが大きく回れない・
 逆へ曲がる問題への対策。サブゴールkに位置で到達したとき、現在画像とノードk画像の向きの差dpsiを
 SuperPoint+LightGlue（等距離魚眼・回転のみRANSAC、`placenav/rotation_estimation.py`）で測り、
 |dpsi|が`heading_align_start_deg`（既定20°）以下ならそのまま次へ進む。超えたらその場で回転し、

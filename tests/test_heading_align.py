@@ -36,6 +36,20 @@ class Robot:
 
 
 class HeadingAlignTest(unittest.TestCase):
+    def test_odometry_reset_discards_pending_rotation_and_anchor(self):
+        aligner = HeadingAligner(YAWS)
+        robot = Robot(aligner)
+        allowed, command = robot.cycle(3)
+        self.assertFalse(allowed)
+        self.assertTrue(command.active)
+        aligner.clear_odometry_reference()
+        robot.visible = False
+        _, command = robot.cycle(3, arrived=False)
+        self.assertFalse(command.active)
+        self.assertEqual(command.status, 'IDLE')
+        _, command = robot.cycle(3)
+        self.assertEqual(command.status, 'WAITING_IMAGE')
+
     def setUp(self):
         self.aligner = HeadingAligner(YAWS, HeadingAlignConfig(start_deg=25, done_deg=15, timeout=20,
                                                                fallback_after=3))

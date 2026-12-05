@@ -245,11 +245,22 @@ class SelectorTest(unittest.TestCase):
         self.assertEqual(self.selector.update(1, 5), (1, False))
         self.assertEqual(self.selector.update(1, 6), (2, False))
 
-    def test_nearest_keeps_original_image_selection(self):
+    def test_nearest_holds_on_retreat_and_advances_one_node_per_image(self):
         selector = ProgressSubgoalSelector(self.motion, 4)
         self.mass((0, 1))
-        for stamp, closest in enumerate([0, 1, 0, 2], 1):
-            self.assertEqual(selector.update(closest, stamp), (closest+1, False))
+        for stamp, (closest, goal) in enumerate([(0, 1), (1, 2), (0, 2), (4, 3), (4, 4)], 1):
+            self.assertEqual(selector.update(closest, stamp), (goal, False))
+
+    def test_nearest_alignment_latches_reached_node_through_retreat(self):
+        calls = []
+        def gate(node):
+            calls.append(node)
+            return len(calls) == 2
+        selector = ProgressSubgoalSelector(self.motion, 4, lookahead=2, arrival_gate=gate)
+        for closest, stamp, goal in [(0, 1, 2), (1, 2, 2), (2, 3, 2), (0, 3, 2),
+                                     (0, 4, 3), (0, 5, 3)]:
+            self.assertEqual(selector.update(closest, stamp), (goal, False))
+        self.assertEqual(calls, [2, 2])
 
     def test_all_modes_final_position_confirmation_and_terminal_latch(self):
         for mode in ('nearest', 'passage', 'arrival'):
