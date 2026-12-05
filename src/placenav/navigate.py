@@ -94,8 +94,13 @@ class PlaceNavNode:
         from placenav.waypoint_backends import with_gamma
         self._image_transform = with_gamma(self._image_transform, args.wp_gamma)
 
-        # Load the topological map
-        self._load_topomap(args.topomap_base_dir, args.topomap_dir)
+        # Load the topological map. --nav-role localization never runs the waypoint model, so
+        # it needs only the file names (VPR uses its feature DB, heading alignment reads files).
+        from placenav.topomap_cache import waypoint_cache_settings
+        self._load_topomap(args.topomap_base_dir, args.topomap_dir,
+                           load_images=self.nav_role != 'localization',
+                           cache_settings=waypoint_cache_settings(args.wp_model, args.img_size, args.wp_gamma),
+                           use_cache=getattr(args, 'topomap_cache', True))
 
         # Load robot config
         with args.robot_config_path.open(mode="r", encoding="utf-8") as f:
@@ -150,29 +155,27 @@ class PlaceNavNode:
             )
             ready_tmp_path.replace(self._place_recognition_ready_path)
 
-    def _load_topomap(self, topomap_images_base_dir, topomap_dir: Path):
+    def _load_topomap(self, topomap_images_base_dir, topomap_dir: Path, load_images=True,
+                      cache_settings=None, use_cache=True):
         # List the topomap images with suffix img_suffix in the directory,
-        # extract the filenames and sort them        
+        # extract the filenames and sort them
+        from placenav.topomap_cache import load_waypoint_images, topomap_filenames as list_names
         self.topomap_img_dir = topomap_images_base_dir / topomap_dir
-
-        topomap_images = []
-        for img_suffix in self.img_suffix:
-            topomap_images.extend(list(self.topomap_img_dir.glob(f"*.{img_suffix}")))
-        topomap_filenames = [img.name for img in topomap_images]
-        topomap_filenames = sorted(topomap_filenames, key=lambda filename: int(filename.split(".")[0]))
-
-        # Load the topomap images
-        map_size = len(topomap_filenames)
-        topomap_images = []
-        for i in range(map_size):
-            image_path = self.topomap_img_dir / topomap_filenames[i]
-            img = read_image(image_path)
-            img = self._image_transform(img.astype(np.uint8)).unsqueeze(0)
-            topomap_images.append(img)
-        
-        self.map_size = map_size
+        topomap_filenames = list_names(self.topomap_img_dir, self.img_suffix)
+        self.map_size = len(topomap_filenames)
         self.topomap_filenames = topomap_filenames
-        self.topomap_images = topomap_images
+        if not load_images:
+            self.topomap_images = None
+            rospy.loginfo('Topomap: %d nodes (images not preprocessed: no waypoint model here)',
+                          self.map_size)
+            return
+        # Waypoint-model inputs ([1, C, H, W]); cached on disk because preprocessing every
+        # full-resolution node image took minutes on long routes (placenav/topomap_cache.py).
+        start = time.time()
+        self.topomap_images = load_waypoint_images(
+            self.topomap_img_dir, topomap_filenames, self._image_transform,
+            cache_settings, use_cache=use_cache and cache_settings is not None, log=rospy.loginfo)
+        rospy.loginfo('Topomap: %d node images ready in %.1f s', self.map_size, time.time() - start)
 
     def _setup_place_recognition(
             self,
