@@ -94,6 +94,15 @@ sudo jetson_clocks
 - `navigate_xavier.sh` は最初に chrony を確認する。時刻源が parrot でない、またはずれが 5 ms を超える
   （再起動直後に起きる）場合は起動しない。1 分ほど待って再実行する。
 - parrot の launch を止める（または再起動する）と、Xavier 側の navigate.py も止まる。
+- Xavier 側はトポマップ画像をウェイポイントモデル入力（96x96）に変換したものを
+  `<route>/.wp-cache-<key>.npy` に保存し、次回からはそれを読む（parrot では 713 枚で 88 秒 → 1 秒）。
+  画像・`wp_gamma`・`img_size` を変えると作り直しになり、初回は 2 分以上かかるので、
+  `deploy.sh` の後に走行前に作っておく（`deploy.sh` はこのキャッシュを送らない）:
+
+  ```bash
+  /mnt/ssd/PlaceNav/docker/xavier/run_xavier.sh python3 placenav/topomap_cache.py \
+      --topomap-dir <route> --wp-model omnivla_edge --wp-gamma 0.5   # launch の wp_gamma と同じ値
+  ```
 - Xavier か LAN が止まると、parrot の TEB は `path_timeout` 秒で経路を失って停止する
   （`Bridge stop: INPUT_TIMEOUT`）。parrot の launch はそのまま残るので、Xavier で
   `navigate_xavier.sh` をもう一度実行すれば走行に戻る（位置は今の画像から地図全体で推定し直す）。

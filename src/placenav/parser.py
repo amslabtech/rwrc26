@@ -166,6 +166,9 @@ def parse_args():
                         help='Gamma for the waypoint model inputs (camera frames and topomap goal images), '
                              'applied before resizing; < 1 brightens shade so cast shadows look weaker. '
                              'VPR inputs are unchanged. Default 1 (off)')
+    parser.add_argument('--no-topomap-cache', dest='topomap_cache', action='store_false',
+                        help='Preprocess every topomap image for the waypoint model instead of using '
+                             'the .wp-cache-*.npy next to the images (placenav/topomap_cache.py)')
     parser.add_argument('--heading-correction', default='none',
                         help='Measure the heading at subgoal switches and set the --local-pose heading: '
                              "'none' (default) or an estimator from placenav.heading_correction "

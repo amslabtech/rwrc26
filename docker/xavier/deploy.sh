@@ -22,5 +22,6 @@ fi
 rsync -a --info=progress2 \
     --exclude '__pycache__/' --exclude '*.bag' --exclude '.git/' \
     --exclude 'global-feats-*.h5' --exclude 'global-feats-*.h5.ready' \
+    --exclude '.wp-cache-*.npy' --exclude '.wp-cache-*.tmp' \
     "${PLACENAV_DIR}/src" "${PLACENAV_DIR}/docker" "${TARGET}:${XAVIER_PLACENAV_DIR}/"
 echo "Deployed to ${TARGET}:${XAVIER_PLACENAV_DIR}. On the Xavier: ${XAVIER_PLACENAV_DIR}/docker/xavier/run_xavier.sh"
