@@ -52,12 +52,42 @@ white_line:
   # 各区間で省略した停止設定は共通値（launch で指定した場合はその値）を継承する。
   # 例: - {nodes: [118, 121], stop_line_stop_on_detection: false, stop_line_hold_if_passed: false}
   queue_sections:
-    - nodes: [118, 121]
-    - nodes: [132, 136]
-    - nodes: [229, 233]
-    - nodes: [233, 247]
-    - nodes: [549, 554]
-    - nodes: [554, 566]
+    - nodes: [118, 121]  # 横断中
+      stop_line_stop_on_detection: false
+      stop_line_hold_if_passed: false
+    - nodes: [132, 136]  # 横断中
+      stop_line_stop_on_detection: false
+      stop_line_hold_if_passed: false
+    - nodes: [211, 214]  # 横断中
+      stop_line_stop_on_detection: false
+      stop_line_hold_if_passed: false
+    - nodes: [229, 233]  # 白線待機列
+      stop_line_stop_on_detection: true
+      stop_line_hold_if_passed: true
+    - nodes: [233, 247]  # 横断中
+      stop_line_stop_on_detection: false
+      stop_line_hold_if_passed: false
+    - nodes: [317, 321]  # 横断中
+      stop_line_stop_on_detection: false
+      stop_line_hold_if_passed: false
+    - nodes: [477, 480]  # 横断中
+      stop_line_stop_on_detection: false
+      stop_line_hold_if_passed: false
+    - nodes: [549, 554]  # 白線待機列
+      stop_line_stop_on_detection: true
+      stop_line_hold_if_passed: true
+    - nodes: [562, 566]  # 横断中
+      stop_line_stop_on_detection: false
+      stop_line_hold_if_passed: false
+    - nodes: [591, 594]  # 横断中
+      stop_line_stop_on_detection: false
+      stop_line_hold_if_passed: false
+    - nodes: [668, 673]  # 横断中
+      stop_line_stop_on_detection: false
+      stop_line_hold_if_passed: false
+    - nodes: [679, 682]  # 横断中
+      stop_line_stop_on_detection: false
+      stop_line_hold_if_passed: false
   # queue_sections: [[123, 127], [138, 145]]
   white_line_advance_distance: 1.00  # 検知後の走行距離 [m]
   white_line_advance_speed: 0.20     # 検知後の速度上限 [m/s]
