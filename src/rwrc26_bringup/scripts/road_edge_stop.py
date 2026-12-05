@@ -49,12 +49,13 @@ class RoadEdgeStop:
         self.queue_yield = False  # queue_zone: let the planner's command through (stuck too long)
         self.last_queue_command = float("-inf")
         self.queue_sections = []
+        self.queue_profiles = {}
         self.target_stop_on_detection = {}
         self.target_hold_if_passed = {}
         previous_end = -1
         for section in sections:
             options = section if isinstance(section, dict) else {}
-            if options.keys() - {"nodes", "stop_line_stop_on_detection", "stop_line_hold_if_passed"}:
+            if options.keys() - {"nodes", "stop_line_stop_on_detection", "stop_line_hold_if_passed", "min_speed", "stop_gap"}:
                 raise ValueError("Unknown queue section option")
             start, end = options["nodes"] if isinstance(section, dict) else section
             if (type(start) is not int or type(end) is not int or start < 0 or
@@ -64,6 +65,15 @@ class RoadEdgeStop:
             on_pass = options.get("stop_line_hold_if_passed", self.hold_if_passed)
             if type(on_detection) is not bool or type(on_pass) is not bool:
                 raise ValueError("Queue section stop options must be true or false")
+            profile = {"nodes": [start, end]}
+            for key in ("min_speed", "stop_gap"):
+                if key in options:
+                    value = options[key]
+                    if (type(value) not in (int, float) or not math.isfinite(value)
+                            or value < 0 or (key == "stop_gap" and value == 0)):
+                        raise ValueError(f"Invalid {key} for queue section {start}-{end}")
+                    profile[key] = value
+            self.queue_profiles[end] = profile
             self.queue_sections.append((start, end))
             self.target_stop_on_detection[end] = on_detection
             self.target_hold_if_passed[end] = on_pass
@@ -89,6 +99,8 @@ class RoadEdgeStop:
         if self.queue_sections:
             self.queue_mode = rospy.Publisher("~queue_active", Bool, queue_size=1, latch=True)
             self.queue_mode.publish(False)
+            self.queue_section = rospy.Publisher("~queue_section", String, queue_size=1, latch=True)
+            self.queue_section.publish("null")
             rospy.Subscriber("/placenav_teb_bridge/queue_cmd_vel", Twist, self.queue_command, queue_size=1)
             rospy.Subscriber("~queue_yield", Bool, self.queue_yield_changed, queue_size=1)
         rospy.Subscriber("~input", Twist, self.command, queue_size=1)
@@ -144,7 +156,7 @@ class RoadEdgeStop:
             if type(node) is not int:
                 return
             with self.lock:
-                was_in_queue = self.queue_target is not None
+                previous_target = self.queue_target
                 if (self.queue_target is not None and node > self.queue_target + self.node_after
                         and not self.held and self.active_target is None):
                     if self.target_hold_if_passed[self.queue_target] and not self.queue_line_confirmed:
@@ -164,7 +176,9 @@ class RoadEdgeStop:
                             self.queue_target = end
                             break
                 in_queue = self.queue_target is not None
-                if in_queue != was_in_queue:
+                if self.queue_target != previous_target:
+                    self.queue_section.publish(json.dumps(self.queue_profiles.get(self.queue_target)))
+                if in_queue != (previous_target is not None):
                     self.queue_yield = False
                     if in_queue:
                         self.output.publish(Twist())
@@ -309,6 +323,7 @@ class RoadEdgeStop:
                     self.queue_target = None
                     self.queue_yield = False
                     self.queue_mode.publish(False)
+                    self.queue_section.publish("null")
                 self.held_target = None
             self.held = False
             return TriggerResponse(True, "Released; awaiting next planner command")

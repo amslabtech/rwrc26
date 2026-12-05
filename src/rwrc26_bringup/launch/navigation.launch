@@ -169,6 +169,7 @@
   <node if="$(arg queue_zone)" pkg="rwrc26_bringup" type="queue_zone.py" name="queue_zone" output="screen" required="true">
     <env name="OPENBLAS_NUM_THREADS" value="1"/>
     <env name="OMP_NUM_THREADS" value="1"/>
+    <param if="$(arg enable_white_line_stop)" name="queue_section_topic" value="/stop_line_stop/queue_section"/>
     <rosparam command="load" file="$(arg queue_zone_config)"/>
     <param name="placenav_src" value="$(arg placenav_src)"/>
     <param name="topomap_path" value="$(arg placenav_src)/topomaps/images/$(arg topomap_dir)"/>
@@ -279,6 +280,7 @@
     /crosswalk_zone/status
     /node_params/status
     /stop_line_stop/queue_active
+    /stop_line_stop/queue_section
     /stop_line_stop/queue_yield
     /stop_line/gate_status
     /road_edge/gate_status"/>

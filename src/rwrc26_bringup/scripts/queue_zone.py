@@ -18,6 +18,7 @@ number (a < subgoal <= b), and with ~mux it sits in the command chain: it forwar
 with its own command inside them. config/crosswalk_zone.yaml turns the gap off.
 Parameters: config/queue_zone.yaml. See placenav/queue_zone.py for the method.
 """
+from dataclasses import replace
 import json
 import math
 import os
@@ -75,6 +76,7 @@ class QueueZoneNode:
         p = lambda name, default: rospy.get_param('~' + name, default)  # noqa: E731
         config = qz.QueueConfig(**{k: type(v)(p(k, v)) for k, v in vars(qz.QueueConfig()).items()})
         self.gap_config = qz.GapConfig(**{k: type(v)(p('gap/' + k, v)) for k, v in vars(qz.GapConfig()).items()})
+        self.base_config = config
         self.controller = qz.QueueZoneController(self.node_poses[:, 2], config)
         self.sections = self.load_sections(p)
         self.section = None
@@ -108,8 +110,12 @@ class QueueZoneNode:
 
         from placenav_viz_msgs.msg import HeadingAlign, LocalGoalPose, LocalizationDiagnostics
         if self.sections is None:
-            active_topic = p('queue_active_topic', '/stop_line_stop/queue_active')
-            rospy.Subscriber(active_topic, Bool, self.on_queue_active, queue_size=1)
+            active_topic = p('queue_section_topic', '')
+            if active_topic:
+                rospy.Subscriber(active_topic, String, self.on_queue_section, queue_size=1)
+            else:
+                active_topic = p('queue_active_topic', '/stop_line_stop/queue_active')
+                rospy.Subscriber(active_topic, Bool, self.on_queue_active, queue_size=1)
         if self.mux:
             rospy.Subscriber('~input', Twist, self.on_input, queue_size=1)
         rospy.Subscriber(p('odom_topic', '/odom'), Odometry, self.on_odom, queue_size=1)
@@ -147,6 +153,27 @@ class QueueZoneNode:
         return self.qz.parse_sections(sections)
 
     # ------------------------------------------------------------ inputs
+    def on_queue_section(self, message):
+        with self.lock:
+            try:
+                profile = json.loads(message.data)
+                if profile is None:
+                    self.controller.config = self.base_config
+                    self.section = None
+                else:
+                    self.controller.config = replace(
+                        self.base_config, min_speed=profile.get('min_speed', self.base_config.min_speed),
+                        stop_gap=profile.get('stop_gap', self.base_config.stop_gap))
+                    self.section = tuple(profile['nodes'])
+            except (AttributeError, KeyError, TypeError, ValueError) as exc:
+                self.leave()
+                rospy.signal_shutdown(f"Invalid queue section settings: {exc}")
+                return
+            if self.section is None:
+                self.leave()
+            else:
+                self.enter()
+
     def on_queue_active(self, message):
         with self.lock:
             if message.data:

@@ -92,7 +92,8 @@ class RoadEdgeStopTest(unittest.TestCase):
                     config = {"~once_per_target": True, "~node_after": 1,
                               "~stop_line_stop_on_detection": False, "~stop_line_hold_if_passed": False,
                               "~queue_sections": [[229, 233], {"nodes": [233, 247],
-                                  "stop_line_stop_on_detection": True, "stop_line_hold_if_passed": True}]}
+                                  "stop_line_stop_on_detection": True, "stop_line_hold_if_passed": True,
+                                  "min_speed": .05, "stop_gap": 1.5}]}
                     self.ros.get_param.side_effect = config.get
                     self.ros.Publisher.side_effect = lambda *args, **kwargs: MagicMock()
                     self.node = stop.RoadEdgeStop()
@@ -102,6 +103,8 @@ class RoadEdgeStopTest(unittest.TestCase):
                             dict(node=node, target=target, detected=detected))))
 
                     status(229)
+                    self.assertEqual(json.loads(self.node.queue_section.publish.call_args.args[0]),
+                                     {"nodes": [229, 233]})
                     status(233, 233, first_detected)
                     self.node.queue_command(self.move)
                     self.assertEqual(self.node.output.publish.call_args.args[0].linear.x, .2)
@@ -110,6 +113,8 @@ class RoadEdgeStopTest(unittest.TestCase):
                     self.node.queue_mode.publish.reset_mock()
                     status(235)
                     self.assertEqual(self.node.queue_target, 247)
+                    self.assertEqual(json.loads(self.node.queue_section.publish.call_args.args[0]),
+                                     {"nodes": [233, 247], "min_speed": .05, "stop_gap": 1.5})
                     self.node.queue_mode.publish.assert_not_called()
                     self.assertFalse(self.node.held)
                     status(247, 247, second_detected)

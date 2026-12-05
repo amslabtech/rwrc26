@@ -51,6 +51,7 @@ white_line:
   max_saturation: 80
   # 各区間で省略した停止設定は共通値（launch で指定した場合はその値）を継承する。
   # 例: - {nodes: [118, 121], stop_line_stop_on_detection: false, stop_line_hold_if_passed: false}
+  # min_speed [m/s] と stop_gap [m] は省略すると queue_zone の共通値を使う。
   queue_sections:
     - nodes: [118, 121]  # 横断中
       stop_line_stop_on_detection: false
@@ -62,6 +63,8 @@ white_line:
       stop_line_stop_on_detection: false
       stop_line_hold_if_passed: false
     - nodes: [229, 233]  # 白線待機列
+      min_speed: 0.05
+      stop_gap: 1.5
       stop_line_stop_on_detection: true
       stop_line_hold_if_passed: true
     - nodes: [233, 247]  # 横断中
@@ -74,6 +77,8 @@ white_line:
       stop_line_stop_on_detection: false
       stop_line_hold_if_passed: false
     - nodes: [549, 554]  # 白線待機列
+      min_speed: 0.05
+      stop_gap: 1.5
       stop_line_stop_on_detection: true
       stop_line_hold_if_passed: true
     - nodes: [562, 566]  # 横断中
